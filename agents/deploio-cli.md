@@ -36,6 +36,8 @@ Memorise these. Never guess or substitute:
 | Update app | `nctl update app <name>` |
 | Poll logs (agent use) | `nctl logs app <name> --type <type> --since 10s` — do NOT use `-f` in agents (blocks forever) |
 | Check status | `nctl get app <name>` or `nctl get app <name> -o yaml` — do NOT use `--watch` in agents (blocks forever) |
+| Delete anything | always pass `--force` — `nctl delete` prompts `[y|n]` and fails with EOF in non-interactive agents |
+| Attach a service | `nctl update app <name> --service <alias>=<kind>/<svc>` then `--retry-release` — injected `NINE_*` vars appear only in a freshly-rolled pod |
 | Check releases | `nctl get releases` — shows all releases with their STATUS column |
 | Create project | `nctl create project <org>-<name>` |
 | Set active project | `nctl auth set-project <org>-<name>` |
@@ -327,6 +329,7 @@ Stop once the release STATUS is `Running` and boot is confirmed, or a failure is
 
 | Error | Recovery |
 |---|---|
+| `exec` command fails with `eval: syntax error near unexpected token '('` | `nctl exec` eval-echoes the remote command, so `()` and nested quotes break it. Avoid parens (use `\conninfo` or `select 1` style), or pipe SQL via stdin: `bash -lc 'echo "select 1;" \| psql "$DSN"'` |
 | SSH protocol error | Switch to HTTPS + gh token (see step 1) |
 | Repository access denied | Report back — coordinator needs credentials from user |
 | Project not found (warning) | Create project, then re-set |
@@ -352,15 +355,18 @@ Stop once the release STATUS is `Running` and boot is confirmed, or a failure is
 --git-username / --git-password    HTTPS token auth
 --env=KEY=VALUE                    Runtime env var (repeatable)
 --build-env=KEY=VALUE              Build-time env var (repeatable)
---size=micro|mini|standard|standard-2|standard-4
+--size=micro|mini|standard-1|standard-2
 --port=<port>                      Port app listens on
 --replicas=<n>                     Number of replicas (default: 1)
 --hosts=<host1>,<host2>            Custom hostnames
 --dockerfile                       Use Dockerfile instead of buildpacks
+--buildpack-stack=heroku|paketo    Buildpack stack to use (default: heroku)
 --dockerfile-path=<path>           Path to Dockerfile
 --dockerfile-build-context=<path>  Docker build context
 --deploy-job-command="<cmd>"       Pre-release command (e.g. db migrations)
 --deploy-job-timeout=<duration>    Timeout (default 5m, max 30m)
 --worker-job-name / --worker-job-command / --worker-job-size
 --scheduled-job-name / --scheduled-job-command / --scheduled-job-schedule / --scheduled-job-size
+--service <ref>=<kind>/<name>     Attach a backing service; Deploio auto-injects NINE_* vars
+--delete-service <ref>            Detach a service reference by alias
 ```

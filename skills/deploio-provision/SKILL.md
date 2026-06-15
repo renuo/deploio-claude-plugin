@@ -3,7 +3,7 @@ name: deploio-provision
 description: Provisions and connects managed backing services to Deploio apps — PostgreSQL, MySQL, Redis-compatible KVS, OpenSearch, and S3-compatible object storage. This skill should be triggered when the user needs to add a database, cache, or storage service: "add postgres to Deploio", "provision MySQL", "need a database on Deploio", "add Redis", "create KVS", "set up object storage", "add OpenSearch", "connect database to Deploio app", "add Sidekiq", "background jobs on Deploio", "file uploads on Deploio", "object storage Deploio". Handles creation, credential extraction, env var injection, and connection verification. Do NOT use for app config changes unrelated to backing services (use deploio-manage).
 license: MIT
 metadata:
-  version: 1.3.0
+  version: 1.5.0
 ---
 
 # Deploio: Provisioning Backing Services
@@ -36,13 +36,14 @@ From the conversation, also determine:
 > I see your app is `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different.
 > Here's what I'll set up:
 > - A managed PostgreSQL Economy database (shared, good for non-production)
-> - `DATABASE_URL` manually injected into your app's environment
+> - The database wired to your app via Deploio's native service reference, which
+>   auto-injects connection vars (`NINE_PGDB_<ALIAS>_*`, including a ready-to-use `DSN`)
 
 **Service type lookup:**
 
 | User need | Tier options | nctl resource name |
 |---|---|---|
-| Relational DB (PostgreSQL, default) | Economy (`postgresdatabase`) · Business (`postgresql`) | see tier note below |
+| Relational DB (PostgreSQL, default) | Economy (`postgresdatabase`) · Business (`postgres`) | see tier note below |
 | Relational DB (MySQL / PHP / legacy) | Economy (`mysqldatabase`) · Business (`mysql`) | see tier note below |
 | Cache / queues / sessions (Redis-compatible) | Single tier (`keyvaluestore`) | `keyvaluestore` |
 | Full-text search | Beta (`opensearch`) | `opensearch` |
@@ -50,7 +51,7 @@ From the conversation, also determine:
 
 **Tier note:** For PostgreSQL and MySQL, the Economy and Business tiers use *different* nctl resource names:
 - Economy: `postgresdatabase` / `mysqldatabase` — shared infrastructure, up to 10 GB, max 20 connections, no dedicated resources.
-- Business: `postgresql` / `mysql` — dedicated VM, choose machine type (`nine-db-xs` through `nine-db-xxl`), production-grade.
+- Business: `postgres` / `mysql` — dedicated VM, choose machine type (`nine-db-xs` through `nine-db-xxl`), production-grade. (Business tier may require org entitlement; if `create` fails with `available locations: []`, the org isn't entitled — use Economy or another org.)
 
 When the user hasn't specified a tier, ask: *"Is this for production, or dev/staging? That determines whether I use the Economy (shared) or Business (dedicated) tier."*
 
@@ -68,13 +69,19 @@ Here's what I'll set up:
 | Service | PostgreSQL Economy |
 | Name | myapp-db |
 | App | myapp |
-| Env var | DATABASE_URL (manually injected — not auto-injected by Deploio) |
+| Wiring | Native service reference `db=…` → auto-injects `NINE_PGDB_DB_*` (incl. `DSN`) |
 
-Deploio does NOT auto-inject connection strings. After creation I'll extract
-the credentials and inject DATABASE_URL for you.
+I'll attach the database to your app with Deploio's native service reference, so
+the platform keeps the connection vars in sync automatically. If your framework
+needs a specific variable name (e.g. `DATABASE_URL`), I'll also map it.
 
 Provisioning takes ~1–2 minutes.
 ```
+
+> **Wiring choice.** Prefer the **native service reference** (`--service`) — Deploio
+> injects and maintains the `NINE_*` vars, including a ready-to-use `DSN` for
+> Postgres. Fall back to **manual `--env`** only for buckets (no `--service`
+> support) or when an app hard-codes a var name. See "Env var injection" below.
 
 Call `ExitPlanMode` after presenting the plan. Then use `AskUserQuestion` with these options to get the user's confirmation:
 
@@ -90,7 +97,7 @@ If the user says "No, cancel" — do not spawn any agents.
 
 ---
 
-## Phase 2: Execute — create, extract credentials, inject env vars
+## Phase 2: Execute — create, wire to the app, verify
 
 Create a task with `TaskCreate` when provisioning starts:
 
@@ -103,12 +110,74 @@ Spawn the `deploio-cli` agent with `mode: bypassPermissions`:
 
 ```
 task: provision
-service_type: postgresdatabase | postgresql | mysqldatabase | mysql | keyvaluestore | opensearch | bucket
+service_type: postgresdatabase | postgres | mysqldatabase | mysql | keyvaluestore | opensearch | bucket
 service_name: <name>
 app: <app-name>
 ```
 
+### Wiring the service to the app — two methods
+
+**Preferred — native service reference (`--service`).** Deploio auto-injects the
+service's connection credentials as env vars and keeps them in sync. After the
+service is created, attach it:
+
+```bash
+nctl update app <app-name> --service <alias>=<kind>/<service-name>
+# e.g.
+nctl update app <app-name> --service cache=keyvaluestore/myapp-cache
+nctl update app <app-name> --service db=postgresdatabase/myapp-db
+# Detach later with:
+nctl update app <app-name> --delete-service <alias>
+```
+
+> **The injection only takes effect on the next release.** `--service` updates the
+> app spec but does NOT recreate the running replica — the new vars appear only in
+> a freshly-rolled pod. After attaching, trigger/await a release
+> (`nctl update app <app-name> --retry-release`) and verify the NEW pod.
+> *(Verified live, nctl 1.17.0.)*
+
+The platform then injects `NINE_<TYPEPREFIX>_<ALIAS>_<KEY>` vars, where `<ALIAS>`
+is the `--service` reference name you chose (uppercased, non-alphanumerics → `_`)
+— **NOT** the target resource name:
+
+| Service (kind) | TYPEPREFIX | Injected vars |
+|---|---|---|
+| `keyvaluestore` | `KVS` | `FQDN PORT USER PASSWORD CA_CERT` |
+| `postgresdatabase` (Economy) | `PGDB` | `FQDN PORT USER PASSWORD CA_CERT DSN` |
+| `postgres` (Business) | `PG` | `FQDN PORT USER PASSWORD CA_CERT DSN` |
+| `mysqldatabase` (Economy) | `MYSQLDB` | `FQDN PORT USER PASSWORD CA_CERT` |
+| `mysql` (Business) | `MYSQL` | `FQDN PORT USER PASSWORD CA_CERT` |
+| `opensearch` | `OS` | `FQDN USER PASSWORD CA_CERT` |
+
+**Verified example** (`--service db=postgresdatabase/myapp-db`, alias `db`):
+`NINE_PGDB_DB_DSN`, `NINE_PGDB_DB_FQDN`, `NINE_PGDB_DB_USER`, `NINE_PGDB_DB_PASSWORD`,
+`NINE_PGDB_DB_PORT`, `NINE_PGDB_DB_CA_CERT`. The alias (`db`) — not the resource
+name (`myapp-db`) — appears in the var. **Pick a stable, meaningful alias.**
+
+> **Beta.** Native injection is nctl-only (no Cockpit yet) and supports KVS,
+> PostgreSQL, MySQL, and OpenSearch — **not** buckets. Only the Economy PG path is
+> verified live so far; treat other prefixes as expected-but-unconfirmed.
+> Docs: https://docs.nine.ch/docs/deplo-io/configuration/deploio-connecting-to-services#injected-environment-variables
+
+**Map to a framework var name when needed.** Many libraries expect a specific
+variable (`DATABASE_URL`, `REDIS_URL`). Two options:
+- Point the app's config at the `NINE_*` vars directly (preferred for new apps —
+  Postgres `DSN` works as-is). See `references/rails-wiring.md`.
+- Or additionally set the expected name with `--env`, referencing the injected
+  value, e.g. `DATABASE_URL=$NINE_PGDB_DB_DSN` (resolved at runtime by the
+  app, not by nctl — set it in the app's config/entrypoint, since `--env` values
+  are literal and not shell-expanded by the platform).
+
+**Fallback — manual `--env`.** Required for **buckets** and for apps that hard-code
+a var name and can't read `NINE_*`. Extract creds with `--print-*` and build the
+URL yourself (see each service block below). Both methods can coexist.
+
+---
+
 ### nctl commands by service type
+
+> Each block below shows manual `--env` injection (the fallback). For supported
+> services, prefer attaching with `--service` (above) instead of step "inject".
 
 ---
 
@@ -118,15 +187,12 @@ app: <app-name>
 # 1. Create (no --allowed-cidrs on Economy tier)
 nctl create postgresdatabase <service-name>
 
-# 2. Get connection details
-FQDN=$(nctl get postgresdatabase <service-name>)
-USER=$(nctl get postgresdatabase <service-name> --print-user)
-PASS=$(nctl get postgresdatabase <service-name> --print-password)
-# Note: database name == username on Economy tier
+# 2. Get a ready-to-use connection string (preferred over hand-building the URL)
+DATABASE_URL=$(nctl get postgresdatabase <service-name> --print-connection-string)
+#    (or read parts individually: --print-user / --print-password / --print-ca-cert)
 
 # 3. Inject into app
-nctl update app <app-name> \
-  --env=DATABASE_URL=postgresql://${USER}:${PASS}@${FQDN}:5432/${USER}?sslmode=require
+nctl update app <app-name> --env=DATABASE_URL="${DATABASE_URL}"
 
 # 4. (Optional) Get CA cert for strict TLS verification
 nctl get postgresdatabase <service-name> --print-ca-cert > db-ca.pem
@@ -138,30 +204,32 @@ nctl get postgresdatabase <service-name> --print-ca-cert > db-ca.pem
 
 ---
 
-#### PostgreSQL Business (`postgresql`)
+#### PostgreSQL Business (`postgres`)
+
+> Resource name is `postgres` (NOT `postgresql`). Version flag is
+> `--postgres-version` (NOT `--pg-version`). May require org entitlement — a
+> `available locations: []` error means the org isn't entitled to Business PG.
 
 ```bash
 # 1. Create — recommended flags for production
 #    Use 0.0.0.0/0 by convention — TLS + credentials provide security; restrict later if needed
-nctl create postgresql <service-name> \
+nctl create postgres <service-name> \
   --machine-type=nine-db-s \
-  --pg-version=17 \
-  --allowed-cidrs=0.0.0.0/0
+  --postgres-version=17 \
+  --allowed-cidrs=0.0.0.0/0 \
+  --wait
 
-# 2. Get connection details
-FQDN=$(nctl get postgresql <service-name>)
-USER=$(nctl get postgresql <service-name> --print-user)   # default: dbadmin
-PASS=$(nctl get postgresql <service-name> --print-password)
+# 2. Get a ready-to-use connection string
+DATABASE_URL=$(nctl get postgres <service-name> --print-connection-string)
 
 # 3. Inject into app
-nctl update app <app-name> \
-  --env=DATABASE_URL=postgresql://${USER}:${PASS}@${FQDN}:5432/postgres?sslmode=require
+nctl update app <app-name> --env=DATABASE_URL="${DATABASE_URL}"
 
 # 4. (Optional) Get CA cert
-nctl get postgresql <service-name> --print-ca-cert > db-ca.pem
+nctl get postgres <service-name> --print-ca-cert > db-ca.pem
 
 # 5. Add/update IP allowlist after creation
-nctl update postgresql <service-name> --allowed-cidrs=203.0.113.1/32
+nctl update postgres <service-name> --allowed-cidrs=203.0.113.1/32
 ```
 
 **Machine types (`--machine-type`):**
@@ -174,7 +242,7 @@ nctl update postgresql <service-name> --allowed-cidrs=203.0.113.1/32
 | `nine-db-xl` | 8 | 24 GB | 20 GB | Large workloads |
 | `nine-db-xxl` | 10 | 32 GB | 20 GB | Very large workloads |
 
-**PostgreSQL versions (`--pg-version`):** 17, 16, 15 — **cannot be changed after creation**.
+**PostgreSQL versions (`--postgres-version`):** 17, 16, 15 — **cannot be changed after creation**.
 
 **IP allowlist note:** `--allowed-cidrs` is a comma-separated list of IPv4 CIDR ranges. By convention, use `0.0.0.0/0` — TLS encryption and strong credentials provide the actual security layer. Restricting by IP adds friction without meaningful benefit on a TLS-protected service. Deploio apps and Kubernetes products can always connect regardless of the CIDR setting; the allowlist only affects external access. Adjustments are non-disruptive (no downtime).
 
@@ -361,17 +429,23 @@ Both path-style (`https://cz41.objects.nineapis.ch/bucket-name`) and host-style 
 
 ### Env var injection summary
 
-Deploio does **not** auto-inject any environment variables when a service is provisioned. The coordinator agent must always extract credentials and inject them manually:
+Deploio supports **native auto-injection** via service references (`--service`,
+beta) for KVS, PostgreSQL, MySQL, and OpenSearch — prefer it. **Buckets are not
+supported** and always use manual `--env`. Use manual injection too when an app
+hard-codes a var name it can't change.
 
-| Service | Env vars to inject |
-|---|---|
-| PostgreSQL (any tier) | `DATABASE_URL` |
-| MySQL (any tier) | `DATABASE_URL` |
-| KVS | `REDIS_URL` (must use `rediss://` scheme) |
-| OpenSearch | `OPENSEARCH_URL` |
-| Bucket | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `S3_BUCKET`, `S3_ENDPOINT` |
+| Service | Native `--service` injects | Manual `--env` var(s) |
+|---|---|---|
+| PostgreSQL (any tier) | `NINE_PG(DB)_<ALIAS>_*` incl. `DSN` | `DATABASE_URL` |
+| MySQL (any tier) | `NINE_MYSQL(DB)_<ALIAS>_*` | `DATABASE_URL` |
+| KVS | `NINE_KVS_<ALIAS>_*` | `REDIS_URL` (must use `rediss://`) |
+| OpenSearch | `NINE_OS_<ALIAS>_*` | `OPENSEARCH_URL` |
 
-**Env var flag syntax:** `nctl update app <name> --env=KEY=VALUE --env=KEY2=VALUE2`
+`<ALIAS>` = the `--service` reference name (uppercased), not the resource name.
+| Bucket | — (not supported) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `S3_BUCKET`, `S3_ENDPOINT` |
+
+**Flag syntax:** native `nctl update app <name> --service <ref>=<kind>/<svc>`;
+manual `nctl update app <name> --env=KEY=VALUE --env=KEY2=VALUE2`.
 
 ---
 
@@ -402,23 +476,28 @@ termination: exit after one successful check or after 5 minutes
 
 The agent retries `nctl exec` until the app replica is ready (it may be restarting after the env var change), then runs the appropriate check:
 
+> When wired with `--service`, grep for the injected `NINE_*` vars instead of the
+> manual names below (e.g. `env | grep NINE_PGDB_`).
+
 **PostgreSQL / MySQL:**
 ```bash
 nctl exec app <app-name> -- rails runner "ActiveRecord::Base.connection.execute('SELECT 1')"
-# or for non-Rails:
+# or for non-Rails (manual injection):
 nctl exec app <app-name> -- env | grep DATABASE_URL
+# native injection:
+nctl exec app <app-name> -- env | grep -E 'NINE_PG(DB)?_|NINE_MYSQL(DB)?_'
 ```
 
 **KVS:**
 ```bash
-nctl exec app <app-name> -- env | grep REDIS_URL
+nctl exec app <app-name> -- env | grep -E 'REDIS_URL|NINE_KVS_'
 ```
 
 > Note: KVS verification confirms the env var is present. If the app reports Redis errors, check that the URL uses `rediss://` (double-s) — TLS is mandatory on port `6379`.
 
 **OpenSearch:**
 ```bash
-nctl exec app <app-name> -- env | grep OPENSEARCH_URL
+nctl exec app <app-name> -- env | grep -E 'OPENSEARCH_URL|NINE_OS_'
 ```
 
 **S3 / Bucket:**
@@ -488,7 +567,7 @@ If the user has a Rails app that needs Sidekiq or Active Storage wired up after 
 ```bash
 # List all services
 nctl get postgresdatabase
-nctl get postgresql
+nctl get postgres
 nctl get mysqldatabase
 nctl get mysql
 nctl get keyvaluestore
@@ -498,17 +577,19 @@ nctl get bucketuser
 
 # Inspect a service
 nctl get postgresdatabase <name> -o yaml
-nctl get postgresql <name> -o yaml
+nctl get postgres <name> -o yaml
 
 # Update IP allowlist (Business tier PostgreSQL/MySQL only)
-nctl update postgresql <name> --allowed-cidrs=203.0.113.1/32,10.0.0.0/8
+nctl update postgres <name> --allowed-cidrs=203.0.113.1/32,10.0.0.0/8
 
-# Delete (IRREVERSIBLE — always confirm with user first)
-nctl delete postgresdatabase <name>
-nctl delete postgresql <name>
-nctl delete keyvaluestore <name>
-nctl delete bucket <name>
-nctl delete bucketuser <name>
+# Delete (IRREVERSIBLE — always confirm with user first).
+# Agents run non-interactively, so --force is REQUIRED (otherwise nctl prompts
+# [y|n] and fails with an EOF error).
+nctl delete postgresdatabase <name> --force
+nctl delete postgres <name> --force
+nctl delete keyvaluestore <name> --force
+nctl delete bucket <name> --force
+nctl delete bucketuser <name> --force
 ```
 
 **Always confirm with the user before running `nctl delete` on any service.** Deletion is permanent and data will be lost.
@@ -524,9 +605,9 @@ nctl delete bucketuser <name>
 | `redis-cli` can't connect | Hostname verification fails on self-signed cert | Add `--tls --insecure` flags |
 | Bucket upload fails | Missing `force_path_style` | Add `force_path_style: true` to Active Storage config |
 | Bucket upload fails | Wrong region | Region must always be `us-east-1` regardless of physical location |
-| Can't connect to DB from local machine | IP not in allowlist | `nctl update postgresql <name> --allowed-cidrs=<your-ip>/32` (Business tier only) |
-| Economy DB: can't add IP allowlist | Economy tier doesn't support `--allowed-cidrs` | Use Business tier (`postgresql`) for direct external access |
+| Can't connect to DB from local machine | IP not in allowlist | `nctl update postgres <name> --allowed-cidrs=<your-ip>/32` (Business tier only) |
+| Economy DB: can't add IP allowlist | Economy tier doesn't support `--allowed-cidrs` | Use Business tier (`postgres`) for direct external access |
 | OpenSearch unreachable | Beta limitations | Confirm via Nine support portal; check `--allowed-cidrs` |
 | Service created but env var not injected | Executor interrupted | Re-run injection: `nctl update app <app> --env=KEY=VALUE` |
 | `nctl create kvs` — resource not found | Wrong resource name | The correct name is `keyvaluestore`, not `kvs` |
-| `nctl create postgresql` vs `postgresdatabase` | Tier mismatch | Economy = `postgresdatabase`; Business = `postgresql` |
+| `nctl create postgresql` errors (unknown command) | Wrong resource name | Business PG is `postgres`, not `postgresql`. Economy = `postgresdatabase`; Business = `postgres` |

@@ -9,7 +9,7 @@ Common problems, their root causes, and how to fix them. Referenced by `deploio-
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Build fails immediately | Lock file not committed (`Gemfile.lock`, `package-lock.json`) | Commit the lock file and retry (`--retry-build`) |
-| Build times out (> 20 min) | Large dependencies or slow first build | Retry; if persistent, use `--size flex-4` for the build |
+| Build times out (> 20 min) | Large dependencies or slow first build | Retry (`--retry-build`); if persistent, contact Deploio support about build resources |
 | `BUNDLE_GEMFILE` / missing gems error | `Gemfile.lock` out of date or missing | Run `bundle install` locally, commit `Gemfile.lock`, retry build |
 | Build log missing | Build not yet started | Use `nctl logs build <app-name> -a` — fetches the latest build automatically |
 
@@ -39,7 +39,7 @@ Common problems, their root causes, and how to fix them. Referenced by `deploio-
 | 503 Service Unavailable / Bad Gateway | App logs + `-o stats` | App may be restarting — check restart count and boot errors |
 | `PG::ConnectionBad` | App logs | Verify `DATABASE_URL` is set and includes `?sslmode=verify-full` |
 | Replica keeps restarting | `-o stats` restart count + LASTEXITCODE | Exit code 137 = OOM or 2GiB ephemeral storage exceeded — upsize with `--size=standard-1` |
-| Worker not processing jobs | `--type worker_job` logs | Verify `REDIS_URL` uses `rediss://` (double-s), port `6380`; check worker logs |
+| Worker not processing jobs | `--type worker_job` logs | Verify `REDIS_URL` uses `rediss://` (double-s), port `6379`; check worker logs |
 
 ## Domain and SSL
 

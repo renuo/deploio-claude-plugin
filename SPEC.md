@@ -1,0 +1,243 @@
+# Deploio Skills — Specification
+
+The canonical, compact contract for this plugin. Read this first when working on
+the skills; it captures the architecture, the shared conventions, the full `nctl`
+command surface, and the platform facts — so you don't need to re-read all five
+`SKILL.md` files (~3200 lines) to make a change. The `SKILL.md` files remain the
+runtime source of truth for *behaviour*; this file is the source of truth for
+*contracts and invariants*. When they disagree, fix the skill to match this spec.
+
+---
+
+## 1. What this plugin is
+
+Five Claude Code skills that deploy and operate apps on **Deploio** (Nine Internet
+Solutions' PaaS) via the **`nctl`** CLI. Minimum nctl: **v1.16.0**.
+
+| Skill | Owns | Does NOT own |
+|---|---|---|
+| `deploio-deploy` | First-time deploy: git URL → live HTTPS app | Updating existing apps |
+| `deploio-manage` | Day-2 ops: env, scale, workers, jobs, domains, logs, exec, rollback | First deploy; diagnosing breakage; provisioning |
+| `deploio-debug` | Diagnose + fix crashes, build/release/runtime failures | Routine ops on a healthy app |
+| `deploio-provision` | Backing services: Postgres, MySQL, KVS, OpenSearch, S3 buckets + env wiring | App config unrelated to services |
+| `deploio-ci-cd` | Service accounts + CI workflow files (auto-deploy on push) | Manual one-off deploys |
+
+Single executor agent: **`deploio-cli`** (tools: Bash, Read; `permissionMode: bypassPermissions`).
+
+---
+
+## 2. Architecture invariants
+
+1. **Coordinator pattern.** Skills NEVER run `nctl` themselves. They spawn
+   `deploio-cli` agents with `mode: bypassPermissions` for all execution.
+2. **Plain-language UX.** Coordinators never show raw `nctl` to the user; agents
+   own the CLI on the user's behalf. Calm, direct tone — no "Great news!".
+3. **Progressive disclosure.** `SKILL.md` stays lean; heavy/framework content
+   lives in `references/` and is read on demand (only the matched framework file).
+4. **Agents must not block.** Inside `deploio-cli`, never use `-f` (follow) or
+   `--watch` — they block forever. Poll with `--since 10s` / repeated `get`.
+5. **Confirm before impact.** Plan card + `AskUserQuestion` before create,
+   destructive exec, scaling, deletes. Read-only ops (logs/inspect) need no confirm.
+6. **Background monitors.** Long operations spawn a monitor agent in parallel with
+   the executor; coordinator stays responsive.
+
+---
+
+## 3. Naming & inference contract (shared by deploy/manage/debug/provision/ci-cd)
+
+Autoinfer before asking. From the repo:
+
+```
+git remote get-url origin    # repo name only — NOT the org
+nctl auth whoami             # active org = the *-marked entry
+git branch --show-current    # → app name
+```
+
+Derived identifiers — **these are invariants; every skill must agree**:
+
+- **org** = the `*`-marked entry from `nctl auth whoami` (NOT the git URL host/owner)
+- **app** = `<branch>` (e.g. `main`)
+- **project** = `<org>-<repo>` (e.g. `renuotest-myapp`) — **never just `<repo>`; nctl errors**
+
+State the inference inline and proceed; only ask if there is no git remote or a
+later nctl call fails because the org doesn't exist. Plan cards MUST show
+**Organization, Project, App** (all three, in that order).
+
+> Terminology: Deploio's top-level grouping is an **organization** (`nctl auth
+> set-org`). Don't call it "project" to the user. Time-triggered jobs are
+> **scheduled jobs**, not "cron jobs".
+
+This block is currently duplicated across four SKILL.md files. Treat
+`skills/shared/` as the home for it; when editing, keep all copies identical or
+factor into one shared reference.
+
+---
+
+## 4. Platform facts (canonical values — fix any skill that disagrees)
+
+**Instance sizes** (set at create or via `nctl update app --size`):
+
+| Size | RAM | CPU | ~CHF/mo |
+|---|---|---|---|
+| `micro` | 256 MiB | 0.125 | 8 |
+| `mini` | 512 MiB | 0.25 | 16 |
+| `standard-1` | 1 GiB | 0.50 | 32 |
+| `standard-2` | 2 GiB | 0.75 | 58 |
+
+These four are the canonical **app** sizes. `standard`, `standard-4` are not valid
+app sizes and must not appear in any skill or in `deploio-cli`. (Build-time
+resourcing is a separate, unverified concept — don't invent a flag value for it.)
+
+**Auto-injected platform vars (every app):** `PORT`, `DEPLOIO_APP_NAME`,
+`DEPLOIO_PROJECT_NAME`, `DEPLOIO_RELEASE_NAME`.
+
+**Other facts:**
+- Ephemeral storage: 2 GiB/app. Exceeding it or RAM → exit code **137** (OOM).
+- Buildpack apps have restricted writable paths (e.g. `/workspace/tmp`); Dockerfile apps control their own FS.
+- Only the `web` key in a Procfile is respected.
+- Logs retained 30 days.
+- Default framework ports: Rails 3000, Node 3000, Django/Flask 8000, PHP 8080, Go 8080, Docker = `EXPOSE`/8080.
+- Build logs use `nctl logs build`, **not** `nctl logs app --type build`. Valid `--type`: `app`, `worker_job`, `deploy_job`, `scheduled_job`.
+- **`Ready=True` ≠ latest build succeeded.** Any update (even env-only) can trigger a rebuild against git HEAD that fails silently while the app stays Running on a prior build. Always check `nctl get builds` + which build the live release is pinned to.
+
+---
+
+## 5. nctl command surface (grouped)
+
+**App lifecycle:** `create app`, `update app`, `get app [-o yaml|-o stats|--dns|--basic-auth-credentials]`, `copy application`, `delete app`, `get apps [-A]`, `get builds`, `get releases`, `logs app`, `logs build`, `exec app`.
+
+**Key `create/update app` flags:** `--git-url`, `--git-revision`, `--git-sub-path`,
+`--git-ssh-private-key-from-file`, `--git-username/--git-password`, `--port`,
+`--size`, `--replicas`, `--buildpack-stack=heroku|paketo` (default heroku),
+`--env=K=V` (runtime, repeatable/`;`-sep), `--build-env=K=V`
+(build-time, triggers rebuild), `--basic-auth[=true|false]`, `--hosts`,
+`--health-probe-path`, `--health-probe-period-seconds`, `--deploy-job-command`,
+`--deploy-job-name`, `--deploy-job-timeout` (5m default, 30m max),
+`--deploy-job-retries` (3 default, 5 max), `--worker-job-name/-command/-size`
+(≤3/app), `--scheduled-job-name/-command/-schedule/-size`, `--retry-build`,
+`--retry-release`, `--service`/`--delete-service` (§6), delete variants
+`--delete-worker-job`/`--delete-scheduled-job`/`--delete-deploy-job`.
+
+**Retry semantics:** `--retry-build` = rebuild from git (build failed / deps /
+build-env changed). `--retry-release` = re-run release+deploy job on existing
+build (transient migration failure / config-only / restart).
+
+**Services:** `create/get/update/delete` for `postgresdatabase` (Economy PG),
+`postgres` (Business PG — **not** `postgresql`), `mysqldatabase` (Economy MySQL),
+`mysql` (Business MySQL), `keyvaluestore`, `opensearch`, `bucket`, `bucketuser`.
+Credential reads: `--print-user`, `--print-password`, `--print-token`,
+`--print-ca-cert`, `--print-connection-string` (Postgres — returns a ready
+`DATABASE_URL`), `--print-client-id`, `--print-client-secret`. Business Postgres
+flags: `--machine-type=nine-db-*`, `--postgres-version` (**not** `--pg-version`),
+`--location`, `--allowed-cidrs`. **`nctl delete` prompts interactively — agents
+must pass `--force`** (non-interactive shells get an EOF error otherwise).
+
+**Auth/CI:** `auth login`, `auth whoami`, `auth set-org`, `auth set-project [--force]`,
+`create/get/delete apiserviceaccount [--organization-access]`. CI env vars:
+`NCTL_API_CLIENT_ID`, `NCTL_API_CLIENT_SECRET`, `NCTL_ORGANIZATION` (the latter
+holds the **project** name). Install in CI via the nine.ch apt repo. v2 service
+accounts only (v1 expired 2025-12-01; needs nctl ≥1.12.1).
+
+**Config layers:** Organization → Project → App (lower overrides). Project-wide
+defaults via `nctl create/update/get config -p <project>`.
+
+---
+
+## 6. Backing services & env injection
+
+Two ways to get service credentials into an app:
+
+### 6a. Native service references (`--service`) — PREFERRED (beta)
+
+`nctl create/update app <app> --service <alias>=<kind>/<target-name>` makes Deploio
+**auto-inject** the credentials as env vars; remove with `--delete-service <alias>`.
+
+- **Supported kinds (the nctl resource name):** `keyvaluestore`, `postgres`
+  (Business PG), `postgresdatabase` (Economy PG), `mysql` (Business), `mysqldatabase`
+  (Economy), `opensearch`. **Not** buckets.
+- **Injected var names:** `NINE_<TYPEPREFIX>_<ALIAS>_<KEY>`, where `<TYPEPREFIX>`
+  is the service-type prefix and **`<ALIAS>` is the `--service` reference name you
+  chose** (uppercased, non-alphanumerics → `_`) — NOT the target resource name.
+  - **Verified live (nctl 1.17.0):** `--service db=postgresdatabase/injtest-db` →
+    `NINE_PGDB_DB_FQDN`, `NINE_PGDB_DB_PORT`, `NINE_PGDB_DB_USER`,
+    `NINE_PGDB_DB_PASSWORD`, `NINE_PGDB_DB_CA_CERT`, `NINE_PGDB_DB_DSN`.
+  - So the alias controls the var names — pick stable, meaningful aliases (`db`,
+    `cache`). (The nine.ch docs example implying the resource name is in the var
+    is wrong/outdated for the tested version.)
+  - TYPEPREFIX: `KVS`, `PG` (Business PG), `PGDB` (Economy PG, verified), `MYSQL`
+    (Business), `MYSQLDB` (Economy), `OS` (OpenSearch).
+- **KEY suffixes by type:**
+  - KVS: `FQDN PORT USER PASSWORD CA_CERT`
+  - PostgreSQL (both tiers): `FQDN PORT USER PASSWORD CA_CERT DSN` (`DSN` = ready-to-use `postgresql://…?sslmode=require` string; verified)
+  - MySQL (both tiers): `FQDN PORT USER PASSWORD CA_CERT`
+  - OpenSearch: `FQDN USER PASSWORD CA_CERT`
+- **Pod does NOT roll on attach.** `--service` updates the app spec but the running
+  replica keeps its old env. The `NINE_*` vars only appear in a **new release** —
+  trigger/await one (`--retry-release` or a real deploy) and verify the NEW pod.
+- **Status:** beta, nctl-only (no Cockpit). Doc:
+  https://docs.nine.ch/docs/deplo-io/configuration/deploio-connecting-to-services#injected-environment-variables
+
+### 6b. Manual injection (`--env`) — FALLBACK
+
+Extract creds (`--print-*`) and build the URL yourself, then
+`nctl update app --env=KEY=VALUE`. Required for **buckets** (no `--service`
+support) and for apps that demand a specific var name (`DATABASE_URL`,
+`REDIS_URL`) that an ORM/library hard-codes.
+
+> Apps consuming injected `NINE_*` vars: either read them directly, or set a small
+> shim that maps them to the framework's expected var (see framework references).
+> Postgres apps can use `NINE_PG…_DSN` / `NINE_PGDB…_DSN` directly as
+> `DATABASE_URL`.
+
+### Service quick-reference
+
+| Service | Economy kind | Business kind | Manual var(s) | KVS/TLS notes |
+|---|---|---|---|---|
+| PostgreSQL | `postgresdatabase` | `postgres` | `DATABASE_URL` | port 5432, `?sslmode=require` |
+| MySQL | `mysqldatabase` | `mysql` | `DATABASE_URL` (`mysql2://`) | port 3306 |
+| KVS (Redis-compat) | — | `keyvaluestore` | `REDIS_URL` | **`rediss://`** TLS mandatory, port **6379**, self-signed cert → skip hostname verify |
+| OpenSearch | — | `opensearch` (beta) | `OPENSEARCH_URL` | port 443, `https://` |
+| Object storage | — | `bucket`+`bucketuser` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION=us-east-1`, `S3_BUCKET`, `S3_ENDPOINT` | path-style; region always `us-east-1`; endpoints `<loc>.objects.nineapis.ch` |
+
+Tier note: Economy = shared, no `--allowed-cidrs`; Business = dedicated VM
+(`--machine-type=nine-db-*`), supports `--allowed-cidrs` (use `0.0.0.0/0` by
+convention — TLS + creds are the real security layer). Workers share the app's
+env, so an injected KVS var is picked up by Sidekiq automatically.
+
+---
+
+## 7. Per-skill flow shapes (phase contracts)
+
+- **deploy:** Phase 0 pre-flight (context only) → 1 gather-context agent → 2 resolve blockers (+2b git creds, 2c org) → 3 plan card (read `references/<FRAMEWORK>.md`) → 4 spawn executor + monitor → 5 stay responsive. GitHub private repos = SSH keys (no HTTPS deploy tokens). Rails `SECRET_KEY_BASE`: executor generates via `openssl rand -hex 64` if missing.
+- **manage:** Phase 0 identify op (lookup table) → 1 inspect → 2 confirm impactful → 3 execute → 4 watch release (all-three-signals rule from §4).
+- **debug:** Phase 0 classify failure stage → 1 gather diagnostics (parallel agents OK) → 2 diagnose vs troubleshooting table → 3 exec deeper → 4 pull build image (build ok, release fails) → 5 apply fix + confirm.
+- **provision:** Phase 0 identify service → 1 confirm plan → 2 create + inject (§6, prefer `--service`) → 3 verify connection → 4 next steps.
+- **ci-cd:** Phase 0 gather → 1 confirm → 2 create service account → 3 write workflow file → 4 guide secrets → 5 next steps. Preview envs: per-PR app `pr-<n>`, services NOT copied.
+
+---
+
+## 8. Known gaps / TODO (keep current)
+
+- [x] Native `--service` injection (§6a) wired into `deploio-provision` as the
+  preferred path; manual `--env` retained for buckets and fixed-name vars;
+  framework refs read `NINE_*`. (plugin 1.2.0 / provision 1.4.0)
+- [x] KVS TLS port standardized on **6379** everywhere.
+- [x] Invalid app sizes removed from `deploio-cli` (now matches §4).
+- [x] Native injection **validated live** (Economy PG): alias-based var names
+  (`NINE_PGDB_<ALIAS>_*`), `DSN` works, connects from the app container. See
+  `VALIDATION-FINDINGS.md`. Corrected naming + Business resource name (`postgres`)
+  + `--postgres-version` + post-attach release roll + `--print-connection-string`
+  + `--buildpack-stack` + delete `--force`.
+- [ ] Confirm alias-based naming + TYPEPREFIX for the **other** kinds on a live
+  nctl: KVS (`KVS`), MySQL (`MYSQL`/`MYSQLDB`), OpenSearch (`OS`). PG verified only.
+- [ ] Business Postgres (`postgres`, prefix `PG`) unverified — not entitled on the
+  test org (`available locations: []`). Re-test on an entitled org.
+- [ ] `deploio-cli.md` deploy task uses `project_suffix`; coordinators pass `org` + derive `<org>-<repo>`. Align on one contract (§3).
+- [ ] `sslmode` inconsistency: provision uses `?sslmode=require`, troubleshooting uses `?sslmode=verify-full`. Pick one.
+
+---
+
+## 9. Versioning
+
+Bump `"version"` in `.claude-plugin/plugin.json` and push to `main`; the GitHub
+Actions workflow tags + releases automatically.
