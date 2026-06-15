@@ -99,6 +99,9 @@ resourcing is a separate, unverified concept — don't invent a flag value for i
 - Default framework ports: Rails 3000, Node 3000, Django/Flask 8000, PHP 8080, Go 8080, Docker = `EXPOSE`/8080.
 - Build logs use `nctl logs build`, **not** `nctl logs app --type build`. Valid `--type`: `app`, `worker_job`, `deploy_job`, `scheduled_job`.
 - **`Ready=True` ≠ latest build succeeded.** Any update (even env-only) can trigger a rebuild against git HEAD that fails silently while the app stays Running on a prior build. Always check `nctl get builds` + which build the live release is pinned to.
+- Buildpack (heroku-stack) images include `bash` and `psql` — handy for `exec`-based verification.
+- **`nctl exec ... -- <cmd>` mangles commands containing `()` or nested quotes** (it eval-echoes the remote command). Verify commands must avoid parens (use `\conninfo`, `select 1`) or pipe SQL via stdin (`bash -lc 'echo "select 1;" | psql "$DSN"'`). A server-side SQL error coming back still proves the connection is live.
+- `nctl delete <resource>` prompts `[y|n]` interactively — agents must pass `--force` or the call fails with EOF.
 
 ---
 
@@ -234,6 +237,11 @@ env, so an injected KVS var is picked up by Sidekiq automatically.
   test org (`available locations: []`). Re-test on an entitled org.
 - [ ] `deploio-cli.md` deploy task uses `project_suffix`; coordinators pass `org` + derive `<org>-<repo>`. Align on one contract (§3).
 - [ ] `sslmode` inconsistency: provision uses `?sslmode=require`, troubleshooting uses `?sslmode=verify-full`. Pick one.
+- [ ] **`nctl get releases <app-name>` does not filter by app** — it errored
+  ("resource not found") with an app name; `nctl get releases -p <project>` (list,
+  no name) works and shows release rows with their own generated names. But
+  `deploio-manage`/`deploio-debug` call `nctl get releases <name> --project …`.
+  Verify the correct per-app releases syntax and fix those skills.
 
 ---
 
