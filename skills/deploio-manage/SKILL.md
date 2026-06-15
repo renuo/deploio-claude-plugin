@@ -3,7 +3,7 @@ name: deploio-manage
 description: Day-to-day operations on a running Deploio app — config changes, routine log monitoring, console/exec access, and redeployments. This skill should be triggered for: "change env vars", "scale app", "add worker", "cron job", "scheduled job", "custom domain", "retry build", "deploy new version", "tail logs", "show me the logs", "open rails console", "run a rake task", "exec into app", "run a command in the app", "health probe", "basic auth", "check app status", "what apps do I have", "rollback deploy", "restart app", "previous version", "revert to last working". Do NOT use for first-time app creation (use deploio-deploy), diagnosing a crash or error (use deploio-debug), or provisioning databases/storage (use deploio-provision).
 license: MIT
 metadata:
-  version: 1.5.0
+  version: 1.6.0
 ---
 
 # Deploio: Managing a Running App
@@ -423,8 +423,8 @@ nctl update app <name> --project <project> \
 
 **Rollback to a previous version:**
 ```bash
-# Find the last working git SHA from release history
-nctl get releases <name> --project <project>
+# Find the last working git SHA from release history (-a = application name)
+nctl get releases -a <name> --project <project>
 
 # Pin to the SHA of the last working release
 nctl update app <name> --project <project> --git-revision=<sha>
@@ -514,7 +514,7 @@ The monitor polls all three signals every cycle, not just app status:
 ```bash
 nctl get app <name> --project <project> --watch              # app readiness
 nctl get builds --project <project> | head                    # latest build status (Succeeded / Failed / Errored)
-nctl get releases <name> --project <project> | head           # which build the live release is pinned to
+nctl get releases -a <name> --project <project> | head        # which build the live release is pinned to (-a = application name)
 # If deploy job configured:
 nctl logs app <name> --project <project> --type deploy_job -f
 ```

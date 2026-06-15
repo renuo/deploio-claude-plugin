@@ -38,7 +38,7 @@ Memorise these. Never guess or substitute:
 | Check status | `nctl get app <name>` or `nctl get app <name> -o yaml` — do NOT use `--watch` in agents (blocks forever) |
 | Delete anything | always pass `--force` — `nctl delete` prompts `[y|n]` and fails with EOF in non-interactive agents |
 | Attach a service | `nctl update app <name> --service <alias>=<kind>/<svc>` then `--retry-release` — injected `NINE_*` vars appear only in a freshly-rolled pod |
-| Check releases | `nctl get releases` — shows all releases with their STATUS column |
+| Check releases | `nctl get releases` (all in project) or `nctl get releases -a <app>` (one app). The positional arg is a RELEASE name, NOT the app — use `-a <app>` to filter by application |
 | Create project | `nctl create project <org>-<name>` |
 | Set active project | `nctl auth set-project <org>-<name>` |
 | Current identity | `nctl auth whoami` |
@@ -87,7 +87,7 @@ blockers: [nctl-missing | no-remote | ...]
 Spec:
 ```
 task: deploy
-project_suffix: <repo-name>
+project: <org>-<repo>   # full project name, already derived by the coordinator
 app: <app-name>
 git_remote: <url>
 branch: <branch>
@@ -104,7 +104,8 @@ nctl auth whoami
 ```
 
 - If it fails: run `nctl auth login` (opens browser), then re-run.
-- Extract the active org. Full project name = `<org>-<project_suffix>`.
+- Use the provided `project`. Per the Project naming rule above, if it lacks the
+  `<org>-` prefix, prepend the active org from `nctl auth whoami`.
 
 ### Step 1: Resolve git credentials
 
@@ -122,13 +123,13 @@ Deploio pulls code from the git remote — it never receives code directly from 
 ### Step 2: Set up the project
 
 ```bash
-nctl auth set-project <org>-<project_suffix>
+nctl auth set-project <project>
 ```
 
 If project not found, create it first:
 ```bash
-nctl create project <org>-<project_suffix>
-nctl auth set-project <org>-<project_suffix>
+nctl create project <project>
+nctl auth set-project <project>
 ```
 
 ### Step 3: Check for app name collision
@@ -244,7 +245,7 @@ Spec:
 ```
 task: monitor-logs
 app: <app-name>
-project_suffix: <repo-name>
+project: <org>-<repo>   # full project name, already derived by the coordinator
 ```
 
 Your job is to keep the user informed while the executor agent works. The app may not exist yet when you start — retry until it does.
@@ -255,9 +256,9 @@ Your job is to keep the user informed while the executor agent works. The app ma
 nctl auth whoami
 ```
 
-Extract the org. Full project name = `<org>-<project_suffix>`. Then:
+Use the provided `project` (prepend the active org if it lacks the `<org>-` prefix). Then:
 ```bash
-nctl auth set-project <org>-<project_suffix>
+nctl auth set-project <project>
 ```
 
 If the project doesn't exist yet, wait 10 seconds and retry — the executor may be creating it in parallel.

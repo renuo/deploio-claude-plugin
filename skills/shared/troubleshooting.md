@@ -37,7 +37,7 @@ Common problems, their root causes, and how to fix them. Referenced by `deploio-
 |---|---|---|
 | 502 Bad Gateway | App config | Set `--port=` to the port the app actually binds |
 | 503 Service Unavailable / Bad Gateway | App logs + `-o stats` | App may be restarting — check restart count and boot errors |
-| `PG::ConnectionBad` | App logs | Verify `DATABASE_URL` is set and includes `?sslmode=verify-full` |
+| `PG::ConnectionBad` | App logs | Verify `DATABASE_URL` is set and includes `?sslmode=require` (the scheme Deploio's injected `DSN` uses; `verify-full` also works if you supply the CA cert) |
 | Replica keeps restarting | `-o stats` restart count + LASTEXITCODE | Exit code 137 = OOM or 2GiB ephemeral storage exceeded — upsize with `--size=standard-1` |
 | Worker not processing jobs | `--type worker_job` logs | Verify `REDIS_URL` uses `rediss://` (double-s), port `6379`; check worker logs |
 

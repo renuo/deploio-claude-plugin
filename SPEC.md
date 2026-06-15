@@ -227,21 +227,20 @@ env, so an injected KVS var is picked up by Sidekiq automatically.
 - [x] KVS TLS port standardized on **6379** everywhere.
 - [x] Invalid app sizes removed from `deploio-cli` (now matches §4).
 - [x] Native injection **validated live** (Economy PG): alias-based var names
-  (`NINE_PGDB_<ALIAS>_*`), `DSN` works, connects from the app container. See
-  `VALIDATION-FINDINGS.md`. Corrected naming + Business resource name (`postgres`)
-  + `--postgres-version` + post-attach release roll + `--print-connection-string`
-  + `--buildpack-stack` + delete `--force`.
-- [ ] Confirm alias-based naming + TYPEPREFIX for the **other** kinds on a live
-  nctl: KVS (`KVS`), MySQL (`MYSQL`/`MYSQLDB`), OpenSearch (`OS`). PG verified only.
-- [ ] Business Postgres (`postgres`, prefix `PG`) unverified — not entitled on the
-  test org (`available locations: []`). Re-test on an entitled org.
-- [ ] `deploio-cli.md` deploy task uses `project_suffix`; coordinators pass `org` + derive `<org>-<repo>`. Align on one contract (§3).
-- [ ] `sslmode` inconsistency: provision uses `?sslmode=require`, troubleshooting uses `?sslmode=verify-full`. Pick one.
-- [ ] **`nctl get releases <app-name>` does not filter by app** — it errored
-  ("resource not found") with an app name; `nctl get releases -p <project>` (list,
-  no name) works and shows release rows with their own generated names. But
-  `deploio-manage`/`deploio-debug` call `nctl get releases <name> --project …`.
-  Verify the correct per-app releases syntax and fix those skills.
+  (`NINE_PGDB_<ALIAS>_*`), `DSN` works, connects from the app container.
+  Corrected naming + Business resource name (`postgres`) + `--postgres-version` +
+  post-attach release roll + `--print-connection-string` + `--buildpack-stack` +
+  delete `--force`.
+- [x] `sslmode` standardized on `?sslmode=require` (matches Deploio's injected `DSN`).
+- [x] `deploio-cli` deploy/monitor tasks now take the full `project` (not
+  `project_suffix`); coordinators pass it. Single contract per §3.
+- [x] `nctl get releases` per-app syntax fixed: use `-a <app>` (the positional arg
+  is a RELEASE name, not the app). Corrected in deploio-manage/debug.
+- [ ] **Live-verify only (cannot fix by editing):** alias-based naming + TYPEPREFIX
+  for the **other** kinds — KVS (`KVS`), MySQL (`MYSQL`/`MYSQLDB`), OpenSearch
+  (`OS`). Only Economy PG is confirmed live; the rest are documented as expected.
+- [ ] **Live-verify only:** Business Postgres (`postgres`, prefix `PG`) — not
+  entitled on the test org (`available locations: []`). Re-test on an entitled org.
 
 ---
 
