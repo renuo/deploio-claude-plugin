@@ -3,7 +3,7 @@ name: deploio-debug
 description: Diagnoses and fixes Deploio app problems — crashes, build failures, release errors, and runtime errors. This skill should be triggered when something is broken or wrong: "app crashed", "deploy failing", "build error", "release failed", "app not starting", "getting 500 errors", "getting 503 errors", "bad gateway", "migrations failed", "why is my app broken", "something went wrong after deploy", "app keeps restarting", "app is slow", "high memory usage", "OOM", "performance issue". Gathers logs and state automatically, presents a diagnosis, then applies fixes directly. Do NOT use for routine log monitoring or opening a Rails console on a healthy app (use deploio-manage), first-time deployment (use deploio-deploy), or provisioning services (use deploio-provision).
 license: MIT
 metadata:
-  version: 1.5.0
+  version: 1.6.0
 ---
 
 # Deploio: Debugging and Troubleshooting
@@ -70,43 +70,43 @@ stage: build | deploy_job | release | boot | runtime | worker | all
 
 **build:**
 ```bash
-# Get the latest build's logs directly — -a means "latest build for this app name"
-nctl logs build <app-name> --project <project> -a -l 500
+# Get the latest build's logs directly — --application-name selects the app's latest build
+nctl logs build --application-name <app-name> --project <project> --lines 500
 
 # Or fetch by specific build name if known:
 nctl get builds --project <project>
-nctl logs build <build-name> --project <project> -l 500
+nctl logs build <build-name> --project <project> --lines 500
 ```
 
 > Build logs use `nctl logs build`, NOT `nctl logs app --type build`. The valid `--type` values for `nctl logs app` are: `app`, `worker_job`, `deploy_job`, `scheduled_job`.
 
 **deploy_job:**
 ```bash
-nctl logs app <name> --project <project> --type deploy_job -l 200
+nctl logs app <name> --project <project> --type deploy_job --lines 200
 ```
 
 **release / boot:**
 ```bash
 nctl get app <name> --project <project>              # status overview (NAME, STATUS, URL, AGE)
-nctl get app <name> --project <project> -o yaml      # full config + release info
-nctl get app <name> --project <project> -o stats     # REPLICA, STATUS, CPU, CPU%, MEMORY, MEMORY%, RESTARTS, LASTEXITCODE
-nctl get releases -a <name> --project <project>      # -a = application name; positional <name> is a RELEASE name, not the app. Cols: NAME, BUILDNAME, APPLICATION, SIZE, REPLICAS, STATUS, AGE
-nctl logs app <name> --project <project> --type app -l 200
+nctl get app <name> --project <project> --output yaml      # full config + release info
+nctl get app <name> --project <project> --output stats     # REPLICA, STATUS, CPU, CPU%, MEMORY, MEMORY%, RESTARTS, LASTEXITCODE
+nctl get releases --application-name <name> --project <project>   # filter releases by app; cols: NAME, BUILDNAME, APPLICATION, SIZE, REPLICAS, STATUS, AGE
+nctl logs app <name> --project <project> --type app --lines 200
 ```
 
 **runtime:**
 ```bash
 # -o stats columns: REPLICA, STATUS, CPU (millicores), CPU%, MEMORY (MiB), MEMORY%, RESTARTS, LASTEXITCODE
 # Exit code 137 = OOM kill (memory quota exceeded or 2GiB ephemeral storage exceeded)
-nctl get app <name> --project <project> -o stats
-nctl logs app <name> --project <project> --type app -l 200
+nctl get app <name> --project <project> --output stats
+nctl logs app <name> --project <project> --type app --lines 200
 # For a recent time window:
-nctl logs app <name> --project <project> --type app -s 2h
+nctl logs app <name> --project <project> --type app --since 2h
 ```
 
 **worker:**
 ```bash
-nctl logs app <name> --project <project> --type worker_job -l 200
+nctl logs app <name> --project <project> --type worker_job --lines 200
 ```
 
 **all:** run all of the above.

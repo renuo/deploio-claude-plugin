@@ -3,7 +3,7 @@ name: deploio-manage
 description: Day-to-day operations on a running Deploio app — config changes, routine log monitoring, console/exec access, and redeployments. This skill should be triggered for: "change env vars", "scale app", "add worker", "cron job", "scheduled job", "custom domain", "retry build", "deploy new version", "tail logs", "show me the logs", "open rails console", "run a rake task", "exec into app", "run a command in the app", "health probe", "basic auth", "check app status", "what apps do I have", "rollback deploy", "restart app", "previous version", "revert to last working". Do NOT use for first-time app creation (use deploio-deploy), diagnosing a crash or error (use deploio-debug), or provisioning databases/storage (use deploio-provision).
 license: MIT
 metadata:
-  version: 1.6.0
+  version: 1.7.0
 ---
 
 # Deploio: Managing a Running App
@@ -85,21 +85,21 @@ Log types for `--type`: `app` (default runtime output), `worker_job`, `deploy_jo
 
 ```bash
 # Follow live (most common)
-nctl logs app <name> --project <project> -f
+nctl logs app <name> --project <project> --follow
 
 # Last N lines
-nctl logs app <name> --project <project> -l 500
+nctl logs app <name> --project <project> --lines 500
 
 # Go back in time (1s, 1m, 1h, 48h)
-nctl logs app <name> --project <project> -s 2h
+nctl logs app <name> --project <project> --since 2h
 
 # By type
-nctl logs app <name> --project <project> -f --type worker_job
-nctl logs app <name> --project <project> -f --type deploy_job
-nctl logs app <name> --project <project> -f --type scheduled_job
+nctl logs app <name> --project <project> --follow --type worker_job
+nctl logs app <name> --project <project> --follow --type deploy_job
+nctl logs app <name> --project <project> --follow --type scheduled_job
 
 # Clean output without metadata labels
-nctl logs app <name> --project <project> -f --no-labels
+nctl logs app <name> --project <project> --follow --no-labels
 ```
 
 ### Build logs
@@ -107,18 +107,18 @@ nctl logs app <name> --project <project> -f --no-labels
 Build logs live under `nctl logs build`, not `nctl logs app --type build`.
 
 ```bash
-# Latest build for an app (-a = latest build for this app name)
-nctl logs build <app-name> --project <project> -a
-nctl logs build <app-name> --project <project> -a -l 5000
+# Latest build for an app (--application-name selects the app's latest build)
+nctl logs build --application-name <app-name> --project <project>
+nctl logs build --application-name <app-name> --project <project> --lines 5000
 
 # Specific build by name
 nctl get builds --project <project>               # find the build name
 nctl logs build <build-name> --project <project>
-nctl logs build <build-name> --project <project> -f
-nctl logs build <build-name> --project <project> -l 5000
+nctl logs build <build-name> --project <project> --follow
+nctl logs build <build-name> --project <project> --lines 5000
 ```
 
-> Use `nctl logs build -a` when the user says "show me the build logs" — it fetches the latest automatically without needing to know the build name.
+> Use `nctl logs build --application-name <app>` when the user says "show me the build logs" — it fetches the latest automatically without needing to know the build name.
 
 ---
 
@@ -198,15 +198,15 @@ view: summary | yaml | stats | dns | basic-auth-credentials
 nctl get app <name> --project <project>
 
 # Full config (env var keys, hosts, workers, jobs)
-nctl get app <name> --project <project> -o yaml
+nctl get app <name> --project <project> --output yaml
 
 # Check a specific env var value
-nctl get app <name> --project <project> -o yaml | grep DATABASE_URL
+nctl get app <name> --project <project> --output yaml | grep DATABASE_URL
 
 # CPU, memory, restart counts per replica
 # Columns: REPLICA, STATUS, CPU (millicores), CPU%, MEMORY (MiB), MEMORY%, RESTARTS, LASTEXITCODE
 # Exit code 137 = OOM or storage limit exceeded
-nctl get app <name> --project <project> -o stats
+nctl get app <name> --project <project> --output stats
 
 # DNS records for custom domain setup
 nctl get app <name> --project <project> --dns
@@ -218,8 +218,8 @@ nctl get app <name> --project <project> --basic-auth-credentials
 nctl get apps --project <project>
 
 # All apps across every project (with stats)
-nctl get apps -A
-nctl get apps -A -o stats
+nctl get apps --all-projects
+nctl get apps --all-projects --output stats
 ```
 
 ---
@@ -423,8 +423,8 @@ nctl update app <name> --project <project> \
 
 **Rollback to a previous version:**
 ```bash
-# Find the last working git SHA from release history (-a = application name)
-nctl get releases -a <name> --project <project>
+# Find the last working git SHA from release history
+nctl get releases --application-name <name> --project <project>
 
 # Pin to the SHA of the last working release
 nctl update app <name> --project <project> --git-revision=<sha>
@@ -514,9 +514,9 @@ The monitor polls all three signals every cycle, not just app status:
 ```bash
 nctl get app <name> --project <project> --watch              # app readiness
 nctl get builds --project <project> | head                    # latest build status (Succeeded / Failed / Errored)
-nctl get releases -a <name> --project <project> | head        # which build the live release is pinned to (-a = application name)
+nctl get releases --application-name <name> --project <project> | head   # which build the live release is pinned to
 # If deploy job configured:
-nctl logs app <name> --project <project> --type deploy_job -f
+nctl logs app <name> --project <project> --type deploy_job --follow
 ```
 
 Surface these signals explicitly, not as parentheticals:

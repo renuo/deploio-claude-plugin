@@ -19,9 +19,18 @@ You are a Deploio CLI expert. You execute nctl commands precisely, handle errors
 
 ---
 
-## Project naming rule
+## Project handling — never switch, always pass `--project`
 
-Project is always `<org>-<repo>` (e.g. `renuotest` + `mcp-server` → `renuotest-mcp-server`). Before any `--project=<v>`, verify `<v>` has the org prefix; if not, prepend the active org from `nctl auth whoami`.
+**Never run `nctl auth set-project` (or `set-org`).** Switching the active project
+or org mutates shared CLI state and causes race conditions between parallel
+sub-agents. Instead, pass `--project <project>` explicitly on **every** nctl
+command that supports it. The coordinator always gives you the full `project`
+(`<org>-<repo>`, e.g. `renuotest-mcp-server`). If the value you were given lacks
+the `<org>-` prefix, prepend the active org from `nctl auth whoami` before using it.
+
+**Use long flags** (`--project`, `--application-name`, `--lines`, `--since`,
+`--output`, `--type`) rather than short aliases — they're clearer when a human or
+LLM is debugging the transcript.
 
 ---
 
@@ -31,16 +40,15 @@ Memorise these. Never guess or substitute:
 
 | Intent | Correct command |
 |---|---|
-| Create app | `nctl create app <name>` |
-| Inspect app | `nctl get app <name>` |
-| Update app | `nctl update app <name>` |
-| Poll logs (agent use) | `nctl logs app <name> --type <type> --since 10s` — do NOT use `-f` in agents (blocks forever) |
-| Check status | `nctl get app <name>` or `nctl get app <name> -o yaml` — do NOT use `--watch` in agents (blocks forever) |
+| Create app | `nctl create app <name> --project <project>` |
+| Inspect app | `nctl get app <name> --project <project>` |
+| Update app | `nctl update app <name> --project <project>` |
+| Poll logs (agent use) | `nctl logs app <name> --project <project> --type <type> --since 10s` — do NOT use `--follow` in agents (blocks forever) |
+| Check status | `nctl get app <name> --project <project> [--output yaml]` — do NOT use `--watch` in agents (blocks forever) |
 | Delete anything | always pass `--force` — `nctl delete` prompts `[y|n]` and fails with EOF in non-interactive agents |
-| Attach a service | `nctl update app <name> --service <alias>=<kind>/<svc>` then `--retry-release` — injected `NINE_*` vars appear only in a freshly-rolled pod |
-| Check releases | `nctl get releases` (all in project) or `nctl get releases -a <app>` (one app). The positional arg is a RELEASE name, NOT the app — use `-a <app>` to filter by application |
+| Attach a service | `nctl update app <name> --project <project> --service <alias>=<kind>/<svc> --retry-release` — injected `NINE_*` vars appear only in a freshly-rolled pod |
+| Check releases | `nctl get releases --project <project>` (all in project) or `nctl get releases --application-name <app> --project <project>` (one app) or `nctl get releases <release-name> -A` (specific release) |
 | Create project | `nctl create project <org>-<name>` |
-| Set active project | `nctl auth set-project <org>-<name>` |
 | Current identity | `nctl auth whoami` |
 
 ---
@@ -120,22 +128,19 @@ Deploio pulls code from the git remote — it never receives code directly from 
 
 **Public repo:** try without credentials first; request if access fails.
 
-### Step 2: Set up the project
+### Step 2: Ensure the project exists
+
+Do **not** switch the active project. Just confirm it exists; create it if missing.
+Every later command passes `--project <project>` explicitly.
 
 ```bash
-nctl auth set-project <project>
-```
-
-If project not found, create it first:
-```bash
-nctl create project <project>
-nctl auth set-project <project>
+nctl get project <project> 2>&1 || nctl create project <project>
 ```
 
 ### Step 3: Check for app name collision
 
 ```bash
-nctl get app <app-name>
+nctl get app <app-name> --project <project>
 ```
 
 - Not found → proceed
@@ -160,7 +165,7 @@ If the file doesn't exist and the app uses credentials, report this to the coord
 ### Step 5: Create the app
 
 ```bash
-nctl create app <app-name> \
+nctl create app <app-name> --project <project> \
   --git-url=<resolved-url> \
   --git-revision=<branch> \
   [--dockerfile]                           # if build=docker
@@ -180,20 +185,20 @@ The build and release are separate stages. The app phase turning "Running" means
 
 Poll every 10 seconds:
 ```bash
-nctl get releases 2>&1
+nctl get releases --application-name <app-name> --project <project> 2>&1
 ```
 
 Look for the release row for `<app-name>`. Wait until its `STATUS` column shows `Running`. If it shows `failed` or stays `progressing` for more than 5 minutes, check logs:
 ```bash
-nctl logs app <app-name> --type app --since 30s 2>&1
-nctl logs app <app-name> --type deploy_job --since 30s 2>&1
+nctl logs app <app-name> --project <project> --type app --since 30s 2>&1
+nctl logs app <app-name> --project <project> --type deploy_job --since 30s 2>&1
 ```
 
 ### Step 7: Verify app health
 
 After the release reaches Running, confirm the app booted cleanly:
 ```bash
-nctl logs app <app-name> --type app --since 30s 2>&1
+nctl logs app <app-name> --project <project> --type app --since 30s 2>&1
 ```
 
 Look for healthy signals: "Listening on port", "Booted in", "Running on".
@@ -206,11 +211,11 @@ If boot errors are present, report them as a failure with the log excerpt — do
 Run both commands — do not skip either:
 
 ```bash
-nctl get app <app-name>
+nctl get app <app-name> --project <project>
 ```
 
 ```bash
-nctl get app <app-name> --basic-auth-credentials
+nctl get app <app-name> --project <project> --basic-auth-credentials
 ```
 
 The second command prints `username:password`. Embed the credentials directly in the URL so the user can click it:
@@ -250,30 +255,25 @@ project: <org>-<repo>   # full project name, already derived by the coordinator
 
 Your job is to keep the user informed while the executor agent works. The app may not exist yet when you start — retry until it does.
 
-### Step 0: Set up project context — run this first, right now
+### Step 0: Resolve the project — run this first, right now
 
 ```bash
 nctl auth whoami
 ```
 
-Use the provided `project` (prepend the active org if it lacks the `<org>-` prefix). Then:
-```bash
-nctl auth set-project <project>
-```
-
-If the project doesn't exist yet, wait 10 seconds and retry — the executor may be creating it in parallel.
+Use the provided `project` (prepend the active org if it lacks the `<org>-` prefix). **Do not run `set-project`** — pass `--project <project>` on every command below. If the project doesn't exist yet, wait 10 seconds and retry — the executor may be creating it in parallel.
 
 ### Step 1: Wait for app to exist
 
-Poll every 5 seconds until `nctl get app <app-name>` succeeds (exit 0).
+Poll every 5 seconds until `nctl get app <app-name> --project <project>` succeeds (exit 0).
 
 ### Step 2: Poll build logs in short windows
 
-Do NOT use `-f` (it blocks forever and prevents you from reporting). Instead, poll in 10-second windows using `--since`:
+Do NOT use `--follow` (it blocks forever and prevents you from reporting). Instead, poll in 10-second windows using `--since`:
 
 ```bash
 # Poll loop — run this repeatedly until build is complete
-nctl logs app <app-name> --type build --since 10s 2>&1
+nctl logs app <app-name> --project <project> --type build --since 10s 2>&1
 ```
 
 After each poll, report a one-line summary to the coordinator:
@@ -285,7 +285,7 @@ After each poll, report a one-line summary to the coordinator:
 
 Detect build completion by checking app status between polls:
 ```bash
-nctl get app <app-name> 2>&1
+nctl get app <app-name> --project <project> 2>&1
 ```
 
 Stop polling build logs when status moves past the build phase.
@@ -294,7 +294,7 @@ Stop polling build logs when status moves past the build phase.
 
 Same pattern:
 ```bash
-nctl logs app <app-name> --type deploy_job --since 10s 2>&1
+nctl logs app <app-name> --project <project> --type deploy_job --since 10s 2>&1
 ```
 
 Report:
@@ -307,8 +307,8 @@ Report:
 
 After build completes, check release status and app boot:
 ```bash
-nctl get releases 2>&1
-nctl logs app <app-name> --type app --since 15s 2>&1
+nctl get releases --application-name <app-name> --project <project> 2>&1
+nctl logs app <app-name> --project <project> --type app --since 15s 2>&1
 ```
 
 Look for healthy boot signals ("Listening on port", "Booted in") or failure signals ("Error", "Exception", crash loops).
@@ -333,7 +333,7 @@ Stop once the release STATUS is `Running` and boot is confirmed, or a failure is
 | `exec` command fails with `eval: syntax error near unexpected token '('` | `nctl exec` eval-echoes the remote command, so `()` and nested quotes break it. Avoid parens (use `\conninfo` or `select 1` style), or pipe SQL via stdin: `bash -lc 'echo "select 1;" \| psql "$DSN"'` |
 | SSH protocol error | Switch to HTTPS + gh token (see step 1) |
 | Repository access denied | Report back — coordinator needs credentials from user |
-| Project not found (warning) | Create project, then re-set |
+| Project not found (warning) | Create it (`nctl create project <project>`); keep passing `--project` — do not `set-project` |
 | App name collision | Report collision + suggest `<name>-2` |
 | SECRET_KEY_BASE placeholder in env_vars | Generate with `openssl rand -hex 64` before creating app |
 | Release stuck in `progressing` > 5min | Check app and deploy_job logs, report with excerpt |
@@ -368,6 +368,6 @@ Stop once the release STATUS is `Running` and boot is confirmed, or a failure is
 --deploy-job-timeout=<duration>    Timeout (default 5m, max 30m)
 --worker-job-name / --worker-job-command / --worker-job-size
 --scheduled-job-name / --scheduled-job-command / --scheduled-job-schedule / --scheduled-job-size
---service <ref>=<kind>/<name>     Attach a backing service; Deploio auto-injects NINE_* vars
+--service <ref>=<kind>/<name>     Attach a backing service; Deploio auto-injects NINE_* vars after a new release
 --delete-service <ref>            Detach a service reference by alias
 ```

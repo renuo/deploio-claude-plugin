@@ -101,7 +101,7 @@ nctl create apiserviceaccount <name> --organization-access
 nctl get apiserviceaccount <name> --print-client-id
 nctl get apiserviceaccount <name> --print-client-secret
 # Or view everything at once:
-nctl get apiserviceaccount <name> -o yaml
+nctl get apiserviceaccount <name> --output yaml
 ```
 
 Present the `client_id` and `client_secret` to the user immediately with instructions to store them safely. The secret cannot be retrieved again after this point — if lost, the account must be deleted and recreated.
@@ -379,7 +379,7 @@ What's next?
 nctl get apiserviceaccount
 
 # Inspect (client_id visible; secret cannot be retrieved after creation)
-nctl get apiserviceaccount <name> -o yaml
+nctl get apiserviceaccount <name> --output yaml
 nctl get apiserviceaccount <name> --print-client-id
 
 # Rotate credentials: delete and recreate (only way to get a new secret)

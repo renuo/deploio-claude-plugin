@@ -32,8 +32,10 @@ Single executor agent: **`deploio-cli`** (tools: Bash, Read; `permissionMode: by
    `deploio-cli` agents with `mode: bypassPermissions` for all execution.
 2. **Plain-language UX.** Coordinators never show raw `nctl` to the user; agents
    own the CLI on the user's behalf. Calm, direct tone — no "Great news!".
-3. **Progressive disclosure.** `SKILL.md` stays lean; heavy/framework content
-   lives in `references/` and is read on demand (only the matched framework file).
+3. **Progressive disclosure.** `SKILL.md` stays lean; content specific to the
+   running app's code/stack (framework defaults, language wiring, per-service
+   config) lives in `references/` and is read on demand — only the file matching
+   the detected framework/service, never all of them.
 4. **Agents must not block.** Inside `deploio-cli`, never use `-f` (follow) or
    `--watch` — they block forever. Poll with `--since 10s` / repeated `get`.
 5. **Confirm before impact.** Plan card + `AskUserQuestion` before create,
@@ -56,24 +58,29 @@ git branch --show-current    # → app name
 Derived identifiers — **these are invariants; every skill must agree**:
 
 - **org** = the `*`-marked entry from `nctl auth whoami` (NOT the git URL host/owner)
-- **app** = `<branch>` (e.g. `main`)
-- **project** = `<org>-<repo>` (e.g. `renuotest-myapp`) — **never just `<repo>`; nctl errors**
+- **app** = `<branch>` (e.g. `main`) — this is the **Renuo convention** (one app per
+  branch), not a Deploio requirement. Apps can be named anything; the skills default
+  to the branch name and state the inference so the user can override.
+- **project** = `<org>-<repo>` (e.g. `renuotest-myapp`) — **never just `<repo>`; nctl errors**.
+  The `<org>-` prefix is required because project names are globally unique across
+  Deploio; prefixing with the org keeps them unambiguous and collision-free
+  (rationale: github.com/ninech/deploio-skills/issues/1).
+
+The executor (`deploio-cli`) is always given the **full `project`** (`<org>-<repo>`)
+and passes it via `--project` on every command — it never re-derives or switches it.
 
 State the inference inline and proceed; only ask if there is no git remote or a
 later nctl call fails because the org doesn't exist. Plan cards MUST show
 **Organization, Project, App** (all three, in that order).
 
 > Terminology: Deploio's top-level grouping is an **organization** (`nctl auth
-> set-org`). Don't call it "project" to the user. Time-triggered jobs are
-> **scheduled jobs**, not "cron jobs".
-
-This block is currently duplicated across four SKILL.md files. Treat
-`skills/shared/` as the home for it; when editing, keep all copies identical or
-factor into one shared reference.
+> set-org`). Time-triggered jobs are **scheduled jobs**, not "cron jobs".
 
 ---
 
-## 4. Platform facts (canonical values — fix any skill that disagrees)
+## 4. Platform facts
+
+Canonical values — fix any skill that disagrees.
 
 **Instance sizes** (set at create or via `nctl update app --size`):
 
@@ -96,6 +103,10 @@ resourcing is a separate, unverified concept — don't invent a flag value for i
 - Buildpack apps have restricted writable paths (e.g. `/workspace/tmp`); Dockerfile apps control their own FS.
 - Only the `web` key in a Procfile is respected.
 - Logs retained 30 days.
+- **Locations are all in the Zürich metro area** (NOT Prague/Barcelona — a common misread of the `cz`/`es` codes):
+  - `nine-cz41`, `nine-cz42` — ColoZüri data centres in Altstetten, Zürich (`cz` = ColoZüri, not Czechia)
+  - `nine-es34` — NTT data centre in Rümlang, Zürich
+  - (`nine-cz01` also exists.) Object storage region string is always `us-east-1` regardless of physical location.
 - Default framework ports: Rails 3000, Node 3000, Django/Flask 8000, PHP 8080, Go 8080, Docker = `EXPOSE`/8080.
 - Build logs use `nctl logs build`, **not** `nctl logs app --type build`. Valid `--type`: `app`, `worker_job`, `deploy_job`, `scheduled_job`.
 - **`Ready=True` ≠ latest build succeeded.** Any update (even env-only) can trigger a rebuild against git HEAD that fails silently while the app stays Running on a prior build. Always check `nctl get builds` + which build the live release is pinned to.
@@ -219,32 +230,27 @@ env, so an injected KVS var is picked up by Sidekiq automatically.
 
 ---
 
-## 8. Known gaps / TODO (keep current)
+## 8. Open items
 
-- [x] Native `--service` injection (§6a) wired into `deploio-provision` as the
-  preferred path; manual `--env` retained for buckets and fixed-name vars;
-  framework refs read `NINE_*`. (plugin 1.2.0 / provision 1.4.0)
-- [x] KVS TLS port standardized on **6379** everywhere.
-- [x] Invalid app sizes removed from `deploio-cli` (now matches §4).
-- [x] Native injection **validated live** (Economy PG): alias-based var names
-  (`NINE_PGDB_<ALIAS>_*`), `DSN` works, connects from the app container.
-  Corrected naming + Business resource name (`postgres`) + `--postgres-version` +
-  post-attach release roll + `--print-connection-string` + `--buildpack-stack` +
-  delete `--force`.
-- [x] `sslmode` standardized on `?sslmode=require` (matches Deploio's injected `DSN`).
-- [x] `deploio-cli` deploy/monitor tasks now take the full `project` (not
-  `project_suffix`); coordinators pass it. Single contract per §3.
-- [x] `nctl get releases` per-app syntax fixed: use `-a <app>` (the positional arg
-  is a RELEASE name, not the app). Corrected in deploio-manage/debug.
+Only genuinely-open work lives here; resolved items are removed (see git history
+for what changed). **Live-verified so far:** Economy PostgreSQL and KVS — alias-based
+naming (`NINE_<TYPE>_<ALIAS>_*`), `DSN`, KVS port `6379`, post-attach release roll.
+
 - [ ] **Live-verify only (cannot fix by editing):** alias-based naming + TYPEPREFIX
-  for the **other** kinds — KVS (`KVS`), MySQL (`MYSQL`/`MYSQLDB`), OpenSearch
-  (`OS`). Only Economy PG is confirmed live; the rest are documented as expected.
+  for **MySQL** (`MYSQL`/`MYSQLDB`) and **OpenSearch** (`OS`). Documented as expected;
+  PG and KVS confirmed.
 - [ ] **Live-verify only:** Business Postgres (`postgres`, prefix `PG`) — not
   entitled on the test org (`available locations: []`). Re-test on an entitled org.
 
 ---
 
-## 9. Versioning
+## 9. Versioning & maintenance
 
-Bump `"version"` in `.claude-plugin/plugin.json` and push to `main`; the GitHub
-Actions workflow tags + releases automatically.
+Bump `"version"` in `.claude-plugin/plugin.json` (and the changed skill's
+`metadata.version`) and push to `main`; the GitHub Actions workflow tags +
+releases automatically.
+
+The naming/inference block (§3) is duplicated across the deploy/manage/debug/
+provision/ci-cd `SKILL.md` files. When you change it, keep all copies identical —
+or factor it into a single `skills/shared/` reference and have each skill point at
+it.

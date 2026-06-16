@@ -3,7 +3,7 @@ name: deploio-deploy
 description: Handles first-time deployment of an app to Deploio — from git URL to live HTTPS URL. This skill should be triggered when deploying a new app for the first time: "deploy my app on Deploio", "create a Deploio app", "how do I deploy to Deploio", "host on Deploio", "push to Deploio", "new app on Deploio", "first deploy to Deploio", "set up a new Deploio app", or setting up a new Deploio app from scratch. Covers auth, project setup, git credential resolution, buildpack/Dockerfile detection, and build monitoring. Do NOT use for apps already running on Deploio (use deploio-manage to update them).
 license: MIT
 metadata:
-  version: 1.5.0
+  version: 1.6.0
 ---
 
 # Deploio: First-Time App Deployment
@@ -281,12 +281,12 @@ For Rails apps, if `SECRET_KEY_BASE` is not already set by the user, the executo
 ### nctl commands the executor will run (in order)
 
 ```bash
-# 1. Authenticate (skip if already logged in)
+# 1. Authenticate (skip if already logged in). Do NOT set-project — every command
+#    below passes --project explicitly (avoids cross-agent state races).
 nctl auth login
-nctl auth set-project <project>
 
 # 2. Create the app
-nctl create app <app> \
+nctl create app <app> --project=<project> \
   --git-url=<git_remote> \
   --git-revision=<branch> \
   [--git-sub-path=<git_sub_path>]                        # monorepos only
@@ -312,7 +312,7 @@ nctl create app <app> \
 
 # 3. Get the live URL and (if basic_auth) credentials
 nctl get app <app> --project=<project>
-[nctl get app <app> --basic-auth-credentials]            # if basic_auth is true
+[nctl get app <app> --project=<project> --basic-auth-credentials]   # if basic_auth is true
 ```
 
 **Env var syntax:** Multiple env vars can be passed either as repeated flags (`--env=KEY1=VAL1 --env=KEY2=VAL2`) or semicolon-separated in a single flag (`--env='KEY1=VAL1;KEY2=VAL2'`). Both forms are accepted. The same syntax applies to `--build-env`.

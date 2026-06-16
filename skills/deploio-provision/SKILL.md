@@ -3,7 +3,7 @@ name: deploio-provision
 description: Provisions and connects managed backing services to Deploio apps — PostgreSQL, MySQL, Redis-compatible KVS, OpenSearch, and S3-compatible object storage. This skill should be triggered when the user needs to add a database, cache, or storage service: "add postgres to Deploio", "provision MySQL", "need a database on Deploio", "add Redis", "create KVS", "set up object storage", "add OpenSearch", "connect database to Deploio app", "add Sidekiq", "background jobs on Deploio", "file uploads on Deploio", "object storage Deploio". Handles creation, credential extraction, env var injection, and connection verification. Do NOT use for app config changes unrelated to backing services (use deploio-manage).
 license: MIT
 metadata:
-  version: 1.5.0
+  version: 1.6.0
 ---
 
 # Deploio: Provisioning Backing Services
@@ -155,8 +155,8 @@ is the `--service` reference name you chose (uppercased, non-alphanumerics → `
 name (`myapp-db`) — appears in the var. **Pick a stable, meaningful alias.**
 
 > **Beta.** Native injection is nctl-only (no Cockpit yet) and supports KVS,
-> PostgreSQL, MySQL, and OpenSearch — **not** buckets. Only the Economy PG path is
-> verified live so far; treat other prefixes as expected-but-unconfirmed.
+> PostgreSQL, MySQL, and OpenSearch — **not** buckets. Economy PG (`PGDB`) and KVS
+> (`KVS`) are verified live; MySQL and OpenSearch prefixes are expected-but-unconfirmed.
 > Docs: https://docs.nine.ch/docs/deplo-io/configuration/deploio-connecting-to-services#injected-environment-variables
 
 **Map to a framework var name when needed.** Many libraries expect a specific
@@ -383,7 +383,7 @@ Object storage uses two separate resources: a `bucket` (the storage container) a
 
 ```bash
 # 1. Create bucket — --location is required
-#    Locations: nine-cz41 (Prague), nine-cz42 (Prague alt), nine-es34 (Barcelona)
+#    Locations (all Zürich metro): nine-cz41/nine-cz42 (ColoZüri, Altstetten), nine-es34 (NTT, Rümlang)
 nctl create bucket <service-name> --location=nine-cz41
 
 # 2. Create bucket user (credentials holder)
@@ -394,7 +394,7 @@ nctl create bucketuser <service-name>-user --location=nine-cz42
 nctl update bucket <service-name> --permissions=<service-name>-user:readwrite
 
 # 4. Get bucket user credentials (access key + secret key)
-nctl get bucketuser <service-name>-user -o yaml
+nctl get bucketuser <service-name>-user --output yaml
 # → Look for accessKey and secretKey fields
 
 # 5. Reset credentials if needed
@@ -576,8 +576,8 @@ nctl get bucket
 nctl get bucketuser
 
 # Inspect a service
-nctl get postgresdatabase <name> -o yaml
-nctl get postgres <name> -o yaml
+nctl get postgresdatabase <name> --output yaml
+nctl get postgres <name> --output yaml
 
 # Update IP allowlist (Business tier PostgreSQL/MySQL only)
 nctl update postgres <name> --allowed-cidrs=203.0.113.1/32,10.0.0.0/8

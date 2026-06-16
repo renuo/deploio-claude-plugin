@@ -8,15 +8,15 @@ Useful for env vars that apply to all apps in the project (e.g. `RAILS_ENV`, def
 
 ```bash
 # Set project-wide defaults (all apps inherit these unless overridden at app level)
-nctl create config --env=RAILS_ENV=production -p <project>
-nctl create config --size=mini -p <project>
+nctl create config --env=RAILS_ENV=production --project <project>
+nctl create config --size=mini --project <project>
 
 # Update an existing project config
-nctl update config --env=KEY=VALUE -p <project>
-nctl update config --size=standard -p <project>
+nctl update config --env=KEY=VALUE --project <project>
+nctl update config --size=standard --project <project>
 
 # View current project config
-nctl get config -p <project> -o yaml
+nctl get config --project <project> --output yaml
 ```
 
 ## App-level overrides
