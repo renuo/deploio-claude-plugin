@@ -25,7 +25,7 @@ Before spawning any agent, evaluate these four conditions from what the user has
 | `auth_known` | User mentioned a Deploio project name or logged in |
 | `framework_known` | User said "Rails app", "Next.js", etc. |
 
-If `remote_known` is false, run `git remote get-url origin` and `git branch --show-current` to discover the URL and branch. If a remote is found, derive `app = <branch>` (e.g. `main`), `org` from `nctl auth whoami` (the `*`-marked one — not the git URL), and `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). State: *"I'll deploy project `renuotest-myapp`, app `main`, in organization `renuotest` — let me know if that's different."* Only ask for a URL from scratch if no remote is configured.
+If `remote_known` is false, run `git remote get-url origin` to discover the URL. If a remote is found, derive `org` from `nctl auth whoami` (the `*`-marked one — not the git URL) and `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). This is a first-time deploy, so **you choose the new app's name** — the repo name (e.g. `myapp`) is a sensible default suggestion, not a rule. State: *"I'll deploy project `renuotest-myapp`, app `myapp` (named after the repo — change it if you like), in organization `renuotest` — let me know if that's different."* Only ask for a URL from scratch if no remote is configured.
 
 Pass any known values into the gather-context spec as hints to speed up detection.
 
@@ -194,7 +194,7 @@ Here's what I'll set up:
 |---|---|
 | Organization | <selected_org> |
 | Project | <selected_org>-<repo-name> |
-| App | <branch> |
+| App | <app — your choice; default suggestion is the repo name> |
 | Source | github.com/org/repo · <branch> branch |
 | Build | Docker (or: auto-detected buildpack) |
 | Size | <from framework file — e.g. mini for Rails, micro for Node.js/Go/Python> |
@@ -225,7 +225,7 @@ Call `ExitPlanMode` once the user confirms or cancels.
 Derive names:
 - **Organization**: `active_org` from `nctl auth whoami` (the `*`-marked entry)
 - **Project**: `<org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors)
-- **App**: `<branch>` (e.g. `main`)
+- **App**: your choice for the new app — default suggestion is the repo name (e.g. `myapp`)
 
 **Available instance sizes** (set at creation or anytime after with `nctl update app`):
 
@@ -297,7 +297,7 @@ nctl create app <app> --project=<project> \
   [--size=<size>]                                        # micro|mini|standard-1|standard-2
   [--replicas=<n>]                                       # default 1
   [--dockerfile]                                         # docker builds only
-  [--buildpack-stack=heroku|paketo]                      # buildpack builds; default heroku
+  [--buildpack-stack=heroku|paketo]                      # buildpack builds; default heroku (has bash/psql)
   [--dockerfile-path=<dockerfile_path>]                  # if Dockerfile is not in repo root
   [--dockerfile-build-context=<dockerfile_build_context>] # if build context differs
   [--build-env=<KEY=VALUE>] ...                          # build-time args; repeat or semicolon-separate
@@ -330,7 +330,7 @@ project: <selected_org>-<repo-name>
 termination: stop when executor reports success or failure, or after 20 minutes — whichever comes first
 ```
 
-The monitor streams `nctl logs app <app> --type build -f` and relays key lines to the coordinator at regular intervals (every ~30s or on meaningful events). On timeout, emit: `"Build is taking longer than expected — check Deploio dashboard for status."` and exit.
+The monitor polls build logs in short windows (`nctl logs app <app> --project <project> --type build --since <window>` — never `--follow`, which blocks an agent forever) and relays key lines to the coordinator at regular intervals (every ~30s or on meaningful events). On timeout, emit: `"Build is taking longer than expected — check Deploio dashboard for status."` and exit.
 
 After spawning both:
 > "Both agents are running — executor deploying, monitor watching logs. I'll update you as the build and release progresses, or ask me anything while it runs."

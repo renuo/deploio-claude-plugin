@@ -16,15 +16,14 @@ Your role is coordinator. You never run commands yourself — you spawn `deploio
 
 ## Phase 0: Identify operation from context
 
-**Autoinfer app and project before asking.** Run:
+**Autoinfer org and project before asking; discover the app — don't assume its name.** Run:
 ```bash
 git remote get-url origin   # https://github.com/acme/myapp → repo name only (not the org)
-  nctl auth whoami             # → active organization (marked with *)
-git branch --show-current   # main → app=main
+nctl auth whoami            # → active organization (marked with *)
 ```
-Derive: `app = <branch>` (e.g. `main`), `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL), `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors).
+Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL) and `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which.
 
-State your inference inline: *"Using app `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Proceed immediately. Only ask explicitly if there is no git remote configured, or if a subsequent nctl command fails because the organization doesn't exist.
+State your inference inline: *"Using app `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Proceed immediately. Only ask explicitly if there is no git remote configured, or if a subsequent nctl command fails because the organization doesn't exist.
 
 From the conversation, also determine:
 - **Operation** — from the table below
@@ -51,7 +50,7 @@ From the conversation, also determine:
 | "add scheduled job", "add cron", "scheduled task" | `scheduled-job` | → Execute |
 | "remove scheduled job", "remove cron" | `delete-scheduled-job` | → Execute |
 | "run migrations on deploy", "deploy job" | `deploy-job` | → Execute |
-| "disable deploy job", "remove deploy job" | `delete-deploy-job` | → Execute |
+| "disable deploy job", "remove deploy job" | `disable-deploy-job` | → Execute |
 | "move repo", "change git URL" | `git-url` | → Execute |
 | "rollback", "previous version", "revert deploy", "go back to last working" | `rollback` | → Execute |
 | "restart app", "restart the app" | `restart` | → Execute |
@@ -73,15 +72,15 @@ Spawn the `deploio-cli` agent with `mode: bypassPermissions`:
 task: logs
 app: <app-name>
 project: <project>
-type: app | worker_job | deploy_job | scheduled_job  # "build" uses nctl logs build, not --type
-follow: true | false
+type: app | worker_job | deploy_job | scheduled_job | build  # for builds, prefer nctl logs build
+follow: true | false  # only for app/worker_job; run-and-exit types just block
 lines: <n>
 since: <duration>  # format: 1s | 1m | 1h | 48h
 ```
 
 ### App logs
 
-Log types for `--type`: `app` (default runtime output), `worker_job`, `deploy_job`, `scheduled_job`. Build logs use a separate `nctl logs build` command (see below).
+Log types for `--type`: `all` (default), `app` (runtime output), `worker_job`, `deploy_job`, `scheduled_job`, `build`. For build logs prefer the dedicated `nctl logs build` command (see below).
 
 ```bash
 # Follow live (most common)
@@ -93,10 +92,14 @@ nctl logs app <name> --project <project> --lines 500
 # Go back in time (1s, 1m, 1h, 48h)
 nctl logs app <name> --project <project> --since 2h
 
-# By type
+# By type — only continuously-running types should be followed.
+# worker_job runs continuously, so --follow tails it live:
 nctl logs app <name> --project <project> --follow --type worker_job
-nctl logs app <name> --project <project> --follow --type deploy_job
-nctl logs app <name> --project <project> --follow --type scheduled_job
+
+# deploy_job and scheduled_job are run-and-exit: --follow just blocks with no
+# output when none is running. Look back over a window instead:
+nctl logs app <name> --project <project> --since 1h --type deploy_job
+nctl logs app <name> --project <project> --since 24h --type scheduled_job
 
 # Clean output without metadata labels
 nctl logs app <name> --project <project> --follow --no-labels
@@ -104,7 +107,7 @@ nctl logs app <name> --project <project> --follow --no-labels
 
 ### Build logs
 
-Build logs live under `nctl logs build`, not `nctl logs app --type build`.
+For build logs prefer the dedicated `nctl logs build` (it takes a build name, or `--application-name <app>` to select that app's latest build). `nctl logs app --type build` also works.
 
 ```bash
 # Latest build for an app (--application-name selects the app's latest build)
@@ -437,11 +440,11 @@ nctl update app <name> --project <project> --git-revision=<sha>
 nctl update app <name> --project <project> --retry-release
 ```
 
-**Remove a deploy job:**
+**Remove (disable) the deploy job:** an app has a single deploy job; disable it with `--deploy-job-enabled=false` (there is no `--delete-deploy-job` flag).
 ```bash
-nctl update app <name> --project <project> --delete-deploy-job=<job-name>
+nctl update app <name> --project <project> --deploy-job-enabled=false
 ```
-> If `--delete-deploy-job` is not accepted by your version of nctl, use `nctl edit app <name> --project <project>` and remove the `deployJob` field from the YAML.
+> If your nctl version doesn't accept `--deploy-job-enabled`, use `nctl edit app <name> --project <project>` and remove the `deployJob` field from the YAML.
 
 **Rotate SSH deploy key:**
 ```bash

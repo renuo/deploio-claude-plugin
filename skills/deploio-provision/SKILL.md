@@ -16,15 +16,14 @@ Your role is coordinator. You never run commands yourself — you spawn `deploio
 
 ## Phase 0: Identify what's needed
 
-**Autoinfer app and project before asking.** Run:
+**Autoinfer org and project before asking; discover the app — don't assume its name.** Run:
 ```bash
 git remote get-url origin   # https://github.com/acme/myapp → repo name only (not the org)
-  nctl auth whoami             # → active organization (marked with *)
-git branch --show-current   # main → app=main
+nctl auth whoami            # → active organization (marked with *)
 ```
-Derive: `app = <branch>` (e.g. `main`), `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL), `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors).
+Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL) and `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which.
 
-State your inference inline: *"Using app `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Proceed with the inferred values. Only ask explicitly if there is no git remote, or if a subsequent nctl command fails because the organization doesn't exist.
+State your inference inline: *"Using app `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Proceed with the inferred values. Only ask explicitly if there is no git remote, or if a subsequent nctl command fails because the organization doesn't exist.
 
 From the conversation, also determine:
 - **Service type** — from the table below
@@ -33,7 +32,7 @@ From the conversation, also determine:
 
 **Include the plan skeleton in the same message as your inference**, so the user understands what will happen. For example, when adding PostgreSQL:
 
-> I see your app is `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different.
+> I see your app is `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different.
 > Here's what I'll set up:
 > - A managed PostgreSQL Economy database (shared, good for non-production)
 > - The database wired to your app via Deploio's native service reference, which
@@ -345,20 +344,21 @@ Sizing is configured post-creation via Cockpit or API — no flag on `nctl creat
 # 1. Create (allow all IPs by convention — TLS + credentials provide security)
 nctl create opensearch <service-name> --allowed-cidrs=0.0.0.0/0
 
-# 2. Get connection details
-FQDN=$(nctl get opensearch <service-name>)
+# 2. Get connection details. OpenSearch uses HTTP basic auth (user + password) —
+#    there is no token. The endpoint/FQDN is in the resource YAML, not a print flag.
+FQDN=$(nctl get opensearch <service-name> --output yaml | grep -E '^\s*url:|publicURL|fqdn' | head -1)
 USER=$(nctl get opensearch <service-name> --print-user)
-TOKEN=$(nctl get opensearch <service-name> --print-token)
+PASSWORD=$(nctl get opensearch <service-name> --print-password)
 
 # 3. Get CA cert
 nctl get opensearch <service-name> --print-ca-cert > opensearch-ca.pem
 
 # 4. Inject into app
 nctl update app <app-name> \
-  --env=OPENSEARCH_URL=https://${USER}:${TOKEN}@${FQDN}:443
+  --env=OPENSEARCH_URL=https://${USER}:${PASSWORD}@${FQDN}:443
 
 # 5. Test connectivity
-curl -XGET "https://${FQDN}/_cluster/health" -sku "${USER}:${TOKEN}"
+curl -XGET "https://${FQDN}/_cluster/health" -sku "${USER}:${PASSWORD}"
 
 # 6. (Optional) Grant bucket user access to snapshots
 nctl update opensearch <service-name> --bucket-users <bucket-user-name>

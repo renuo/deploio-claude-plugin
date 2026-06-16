@@ -18,15 +18,14 @@ Your role is coordinator. You never run commands yourself — you spawn `deploio
 
 ## Phase 0: Classify the failure stage
 
-**Autoinfer app and project before asking.** Run:
+**Autoinfer org and project before asking; discover the app — don't assume its name.** Run:
 ```bash
 git remote get-url origin   # https://github.com/acme/myapp → repo name only (not the org)
-  nctl auth whoami             # → active organization (marked with *)
-git branch --show-current   # main → app=main
+nctl auth whoami            # → active organization (marked with *)
 ```
-Derive: `app = <branch>` (e.g. `main`), `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL), `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors).
+Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL) and `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which.
 
-State your inference and proceed immediately: *"Investigating app `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Only ask if there is no git remote, or if nctl fails because the organization doesn't exist.
+State your inference and proceed immediately: *"Investigating app `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Only ask if there is no git remote, or if nctl fails because the organization doesn't exist.
 
 **If the app can be inferred, investigate autonomously** — do not wait for the user to describe the symptom. Spawn diagnostic agents to gather logs, status, and release history, then report your findings. The user can always provide more context, but proactive investigation is faster and more useful.
 
@@ -78,7 +77,7 @@ nctl get builds --project <project>
 nctl logs build <build-name> --project <project> --lines 500
 ```
 
-> Build logs use `nctl logs build`, NOT `nctl logs app --type build`. The valid `--type` values for `nctl logs app` are: `app`, `worker_job`, `deploy_job`, `scheduled_job`.
+> For build logs prefer the dedicated `nctl logs build` (takes a build name, or `--application-name <app>` for that app's latest build). `nctl logs app --type build` also works — `--type` accepts `all`, `app`, `build`, `worker_job`, `deploy_job`, `scheduled_job`.
 
 **deploy_job:**
 ```bash

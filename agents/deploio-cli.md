@@ -133,8 +133,14 @@ Deploio pulls code from the git remote — it never receives code directly from 
 Do **not** switch the active project. Just confirm it exists; create it if missing.
 Every later command passes `--project <project>` explicitly.
 
+The resource is `projects` (not `project`), and `get` exits `0` even when the
+project is absent (it just prints "No Projects found"). So test the JSON output —
+an empty list `[]` means it does not exist — not the exit code:
+
 ```bash
-nctl get project <project> 2>&1 || nctl create project <project>
+if [ "$(nctl get projects <project> --output json 2>/dev/null)" = "[]" ]; then
+  nctl create project <project>
+fi
 ```
 
 ### Step 3: Check for app name collision
@@ -361,7 +367,7 @@ Stop once the release STATUS is `Running` and boot is confirmed, or a failure is
 --replicas=<n>                     Number of replicas (default: 1)
 --hosts=<host1>,<host2>            Custom hostnames
 --dockerfile                       Use Dockerfile instead of buildpacks
---buildpack-stack=heroku|paketo    Buildpack stack to use (default: heroku)
+--buildpack-stack=heroku|paketo    Buildpack stack to use (default: heroku — has bash/psql)
 --dockerfile-path=<path>           Path to Dockerfile
 --dockerfile-build-context=<path>  Docker build context
 --deploy-job-command="<cmd>"       Pre-release command (e.g. db migrations)

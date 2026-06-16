@@ -52,26 +52,28 @@ Autoinfer before asking. From the repo:
 ```
 git remote get-url origin    # repo name only — NOT the org
 nctl auth whoami             # active org = the *-marked entry
-git branch --show-current    # → app name
 ```
 
 Derived identifiers — **these are invariants; every skill must agree**:
 
-- **org** = the `*`-marked entry from `nctl auth whoami` (NOT the git URL host/owner)
-- **app** = `<branch>` (e.g. `main`) — this is the **Renuo convention** (one app per
-  branch), not a Deploio requirement. Apps can be named anything; the skills default
-  to the branch name and state the inference so the user can override.
-- **project** = `<org>-<repo>` (e.g. `renuotest-myapp`) — **never just `<repo>`; nctl errors**.
-  The `<org>-` prefix is required because project names are globally unique across
-  Deploio; prefixing with the org keeps them unambiguous and collision-free
+- **org** = the `*`-marked entry from `nctl auth whoami` (NOT the git URL host/owner).
+- **project** = a project inside that org. A project name is globally unique across
+  all of Deploio, so an org prefix keeps it unambiguous — the skills suggest
+  `<org>-<repo>` (e.g. `renuotest-myapp`) as a sensible default, **never bare `<repo>`**
   (rationale: github.com/ninech/deploio-skills/issues/1).
+- **app** = the name of the application on Deploio. This is **not** something you can
+  read off git — it is whatever the application is called. For an existing app, look it
+  up (`nctl get app --project <project>`) rather than guessing; if exactly one app is in
+  the project use it, if several ask which. For a new deployment the user chooses the
+  name at create time (the repo name is one reasonable choice, not a rule).
 
-The executor (`deploio-cli`) is always given the **full `project`** (`<org>-<repo>`)
+The executor (`deploio-cli`) is always given the **full `project`**
 and passes it via `--project` on every command — it never re-derives or switches it.
 
-State the inference inline and proceed; only ask if there is no git remote or a
-later nctl call fails because the org doesn't exist. Plan cards MUST show
-**Organization, Project, App** (all three, in that order).
+Infer the org and project and state them inline; discover or confirm the app rather
+than assuming a name. Only ask if there is no git remote or a later nctl call fails
+because the org doesn't exist. Plan cards MUST show **Organization, Project, App**
+(all three, in that order).
 
 > Terminology: Deploio's top-level grouping is an **organization** (`nctl auth
 > set-org`). Time-triggered jobs are **scheduled jobs**, not "cron jobs".
@@ -108,7 +110,7 @@ resourcing is a separate, unverified concept — don't invent a flag value for i
   - `nine-es34` — NTT data centre in Rümlang, Zürich
   - (`nine-cz01` also exists.) Object storage region string is always `us-east-1` regardless of physical location.
 - Default framework ports: Rails 3000, Node 3000, Django/Flask 8000, PHP 8080, Go 8080, Docker = `EXPOSE`/8080.
-- Build logs use `nctl logs build`, **not** `nctl logs app --type build`. Valid `--type`: `app`, `worker_job`, `deploy_job`, `scheduled_job`.
+- `nctl logs app` `--type` accepts `all` (default), `app`, `build`, `worker_job`, `deploy_job`, `scheduled_job`. For build logs prefer the dedicated `nctl logs build` — it takes a build name, or `--application-name <app>` to pick that app's latest build — but `nctl logs app --type build` works too. `--follow` only makes sense for continuously-running types (`app`, `worker_job`); on run-and-exit types (`build`, `deploy_job`, `scheduled_job`) it blocks with no output, so use `--since` there.
 - **`Ready=True` ≠ latest build succeeded.** Any update (even env-only) can trigger a rebuild against git HEAD that fails silently while the app stays Running on a prior build. Always check `nctl get builds` + which build the live release is pinned to.
 - Buildpack (heroku-stack) images include `bash` and `psql` — handy for `exec`-based verification.
 - **`nctl exec ... -- <cmd>` mangles commands containing `()` or nested quotes** (it eval-echoes the remote command). Verify commands must avoid parens (use `\conninfo`, `select 1`) or pipe SQL via stdin (`bash -lc 'echo "select 1;" | psql "$DSN"'`). A server-side SQL error coming back still proves the connection is live.
@@ -122,15 +124,20 @@ resourcing is a separate, unverified concept — don't invent a flag value for i
 
 **Key `create/update app` flags:** `--git-url`, `--git-revision`, `--git-sub-path`,
 `--git-ssh-private-key-from-file`, `--git-username/--git-password`, `--port`,
-`--size`, `--replicas`, `--buildpack-stack=heroku|paketo` (default heroku),
-`--env=K=V` (runtime, repeatable/`;`-sep), `--build-env=K=V`
-(build-time, triggers rebuild), `--basic-auth[=true|false]`, `--hosts`,
-`--health-probe-path`, `--health-probe-period-seconds`, `--deploy-job-command`,
-`--deploy-job-name`, `--deploy-job-timeout` (5m default, 30m max),
-`--deploy-job-retries` (3 default, 5 max), `--worker-job-name/-command/-size`
-(≤3/app), `--scheduled-job-name/-command/-schedule/-size`, `--retry-build`,
-`--retry-release`, `--service`/`--delete-service` (§6), delete variants
-`--delete-worker-job`/`--delete-scheduled-job`/`--delete-deploy-job`.
+`--size`, `--replicas`, `--buildpack-stack=heroku|paketo` (default is **heroku** — note
+the nctl 1.17.0 `--help` text wrongly says "paketo"; the platform default is heroku, which
+is the stack with `bash`/`psql`, see §4), `--env=K=V` (runtime, repeatable/`;`-sep), `--sensitive-env=K=V`
+(runtime secret), `--build-env=K=V` (build-time, triggers rebuild),
+`--sensitive-build-env=K=V`, `--delete-env`/`--delete-build-env`,
+`--basic-auth`, `--change-basic-auth-password`, `--hosts`,
+`--health-probe-path`, `--health-probe-period-seconds`, `--delete-health-probe`,
+`--deploy-job-command`, `--deploy-job-name`, `--deploy-job-timeout` (5m default, 30m max),
+`--deploy-job-retries` (3 default, 5 max), `--deploy-job-enabled` (set false to disable
+the deploy job — there is no `--delete-deploy-job`), `--worker-job-name/-command/-size`
+(≤3/app), `--scheduled-job-name/-command/-schedule/-size/-retries/-timeout`, `--pause`
+(stops all costs), `--language` and `--dockerfile`/`--dockerfile-path` (Dockerfile build),
+`--retry-build`, `--retry-release`, `--service`/`--delete-service` (§6), delete variants
+`--delete-worker-job`/`--delete-scheduled-job` (update app only).
 
 **Retry semantics:** `--retry-build` = rebuild from git (build failed / deps /
 build-env changed). `--retry-release` = re-run release+deploy job on existing
@@ -139,18 +146,29 @@ build (transient migration failure / config-only / restart).
 **Services:** `create/get/update/delete` for `postgresdatabase` (Economy PG),
 `postgres` (Business PG — **not** `postgresql`), `mysqldatabase` (Economy MySQL),
 `mysql` (Business MySQL), `keyvaluestore`, `opensearch`, `bucket`, `bucketuser`.
-Credential reads: `--print-user`, `--print-password`, `--print-token`,
-`--print-ca-cert`, `--print-connection-string` (Postgres — returns a ready
-`DATABASE_URL`), `--print-client-id`, `--print-client-secret`. Business Postgres
-flags: `--machine-type=nine-db-*`, `--postgres-version` (**not** `--pg-version`),
-`--location`, `--allowed-cidrs`. **`nctl delete` prompts interactively — agents
+Credential reads (verified against nctl 1.17.0 — flags differ by service kind):
+- **postgres / postgresdatabase / mysql / mysqldatabase:** `--print-user`,
+  `--print-password`, `--print-connection-string` (a ready connection URL),
+  `--print-ca-cert`.
+- **keyvaluestore:** `--print-token`, `--print-ca-cert`.
+- **opensearch:** `--print-user`, `--print-password`, `--print-ca-cert`,
+  `--print-snapshot-bucket`.
+- **bucketuser:** `--print-credentials`, `--print-access-key`, `--print-secret-key`
+  (S3 keys — *not* `--print-client-id`/`--print-client-secret`; those belong to
+  service accounts, see Auth/CI).
+
+Business Postgres flags: `--machine-type=nine-db-*`, `--postgres-version`
+(**not** `--pg-version`), `--location` (default `nine-cz41`), `--allowed-cidrs`. **`nctl delete` prompts interactively — agents
 must pass `--force`** (non-interactive shells get an EOF error otherwise).
 
 **Auth/CI:** `auth login`, `auth whoami`, `auth set-org`, `auth set-project [--force]`,
-`create/get/delete apiserviceaccount [--organization-access]`. CI env vars:
-`NCTL_API_CLIENT_ID`, `NCTL_API_CLIENT_SECRET`, `NCTL_ORGANIZATION` (the latter
-holds the **project** name). Install in CI via the nine.ch apt repo. v2 service
-accounts only (v1 expired 2025-12-01; needs nctl ≥1.12.1).
+`create/delete apiserviceaccount [--organization-access]`, and **`get apiserviceaccounts`
+(plural — the singular `get apiserviceaccount` errors; alias `asa` works for all three)**.
+Read v2 service-account credentials with `nctl get apiserviceaccounts <name>
+--print-client-id` / `--print-client-secret` / `--print-token-url` (these print flags are
+**v2-only**; v1 accounts error). CI env vars: `NCTL_API_CLIENT_ID`, `NCTL_API_CLIENT_SECRET`,
+`NCTL_ORGANIZATION` (the latter holds the **project** name). Install in CI via the nine.ch
+apt repo. v2 service accounts only (v1 expired 2025-12-01; needs nctl ≥1.12.1).
 
 **Config layers:** Organization → Project → App (lower overrides). Project-wide
 defaults via `nctl create/update/get config -p <project>`.
