@@ -28,7 +28,7 @@ Your role is coordinator. You never run commands yourself — you spawn `deploio
 git remote get-url origin   # https://github.com/acme/myapp → repo name only (not the org)
 nctl auth whoami            # → active organization (marked with *)
 ```
-Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL) and `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which (a multi-env setup may have separate staging/production apps or projects).
+Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL). The **project is not derivable from git either** — only its `<org>-` prefix is fixed. List the org's projects with `nctl get projects`: prefer one named `<org>-<repo>` (e.g. `renuotest-myapp`), use the only one if there is exactly one, otherwise ask which. The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which (a multi-env setup may have separate staging/production apps or projects).
 
 State your inference: *"I'll configure CI/CD for app `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Only ask if there is no git remote or if a subsequent nctl command fails because the organization doesn't exist.
 
@@ -297,7 +297,7 @@ Preview environments create a temporary Deploio app for each pull request. Key d
 
 2. **Lifecycle**: Create the app on PR open, delete it on PR close.
 
-3. **App naming**: use `pr-<number>` (e.g. `pr-42`) — scoped within the `<org>-<repo>` project
+3. **App naming**: use `pr-<number>` (e.g. `pr-42`) — scoped within the app's project
 
 **GitHub Actions template for preview environments:**
 

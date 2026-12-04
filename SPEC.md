@@ -58,8 +58,10 @@ Derived identifiers — **these are invariants; every skill must agree**:
 
 - **org** = the `*`-marked entry from `nctl auth whoami` (NOT the git URL host/owner).
 - **project** = a project inside that org. A project name is globally unique across
-  all of Deploio, so an org prefix keeps it unambiguous — the skills suggest
-  `<org>-<repo>` (e.g. `renuotest-myapp`) as a sensible default, **never bare `<repo>`**
+  all of Deploio, so an org prefix keeps it unambiguous — the name after the prefix is
+  free and not tied to the repo. For an existing app, discover the project
+  (`nctl get projects`) instead of deriving it. For a new deploy the skills suggest
+  `<org>-<repo>` (e.g. `renuotest-myapp`) as a default, **never bare `<repo>`**
   (rationale: github.com/ninech/deploio-skills/issues/1).
 - **app** = the name of the application on Deploio. This is **not** something you can
   read off git — it is whatever the application is called. For an existing app, look it

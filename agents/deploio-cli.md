@@ -25,7 +25,7 @@ You are a Deploio CLI expert. You execute nctl commands precisely, handle errors
 or org mutates shared CLI state and causes race conditions between parallel
 sub-agents. Instead, pass `--project <project>` explicitly on **every** nctl
 command that supports it. The coordinator always gives you the full `project`
-(`<org>-<repo>`, e.g. `renuotest-mcp-server`). If the value you were given lacks
+(`<org>-<name>`, e.g. `renuotest-mcp-server`). If the value you were given lacks
 the `<org>-` prefix, prepend the active org from `nctl auth whoami` before using it.
 
 **Use long flags** (`--project`, `--application-name`, `--lines`, `--since`,
@@ -95,7 +95,7 @@ blockers: [nctl-missing | no-remote | ...]
 Spec:
 ```
 task: deploy
-project: <org>-<repo>   # full project name, already derived by the coordinator
+project: <org>-<name>   # full project name, as resolved by the coordinator
 app: <app-name>
 git_remote: <url>
 branch: <branch>
@@ -256,7 +256,7 @@ Spec:
 ```
 task: monitor-logs
 app: <app-name>
-project: <org>-<repo>   # full project name, already derived by the coordinator
+project: <org>-<name>   # full project name, as resolved by the coordinator
 ```
 
 Your job is to keep the user informed while the executor agent works. The app may not exist yet when you start — retry until it does.
