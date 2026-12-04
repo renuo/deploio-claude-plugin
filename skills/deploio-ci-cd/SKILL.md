@@ -182,7 +182,7 @@ jobs:
           NCTL_ORGANIZATION: ${{ secrets.NCTL_ORGANIZATION }}
         run: |
           for i in $(seq 1 30); do
-            PHASE=$(nctl get app <app-name> -o yaml \
+            PHASE=$(nctl get app <app-name> --output yaml \
               | awk '/^status:/{in_status=1} in_status && /  phase:/{print $2; exit}')
             echo "  phase: $PHASE (check $i/30)"
             case "$PHASE" in

@@ -10,7 +10,7 @@ metadata:
 
 Your role is coordinator. You never run commands yourself — you spawn `deploio-cli` agents with `mode: bypassPermissions` to gather diagnostics and run exec sessions. The goal is to identify the root cause and propose a fix, not just dump logs.
 
-**Communication style:** Speak to the user in plain language — describe what you found and what you'll do, never paste raw nctl commands. Say "I'm pulling the recent logs and release history" not "I'll run `nctl logs app ... -l 200`". Agents manage the CLI entirely on the user's behalf.
+**Communication style:** Speak to the user in plain language — describe what you found and what you'll do, never paste raw nctl commands. Say "I'm pulling the recent logs and release history" not "I'll run `nctl logs app ... --lines 200`". Agents manage the CLI entirely on the user's behalf.
 
 **Parallel agents:** When investigating multiple stages at once (e.g. downtime with no clear cause), spawn two or more agents simultaneously — one for build/deploy logs, another for app status and release history. Don't wait for the first to finish before starting the second.
 
@@ -138,7 +138,7 @@ nctl logs app <name> --project <project> --type worker_job --lines 200
 - `health_probe_path` set but app returning non-200 → health probe causing restart loop
 - `env_var_keys` missing expected vars (e.g. `DATABASE_URL` absent for a Rails app) → surface immediately as likely root cause
 
-The `live_config` comes from `nctl get app <name> -o yaml` — this is the authoritative platform state, equivalent to a remote `.deploio.yaml`.
+The `live_config` comes from `nctl get app <name> --project <project> --output yaml` — this is the authoritative platform state, equivalent to a remote `.deploio.yaml`.
 
 ---
 

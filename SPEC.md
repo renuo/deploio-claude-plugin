@@ -122,7 +122,7 @@ resourcing is a separate, unverified concept — don't invent a flag value for i
 
 ## 5. nctl command surface (grouped)
 
-**App lifecycle:** `create app`, `update app`, `get app [-o yaml|-o stats|--dns|--basic-auth-credentials]`, `copy application`, `delete app`, `get apps [-A]`, `get builds`, `get releases`, `logs app`, `logs build`, `exec app`.
+**App lifecycle:** `create app`, `update app`, `get app [--output yaml|--output stats|--dns|--basic-auth-credentials]`, `copy application`, `delete app`, `get apps [--all-projects]`, `get builds`, `get releases`, `logs app`, `logs build`, `exec app`.
 
 **Key `create/update app` flags:** `--git-url`, `--git-revision`, `--git-sub-path`,
 `--git-ssh-private-key-from-file`, `--git-username/--git-password`, `--port`,
@@ -173,7 +173,7 @@ Read v2 service-account credentials with `nctl get apiserviceaccounts <name>
 apt repo. v2 service accounts only (v1 expired 2025-12-01; needs nctl ≥1.12.1).
 
 **Config layers:** Organization → Project → App (lower overrides). Project-wide
-defaults via `nctl create/update/get config -p <project>`.
+defaults via `nctl create/update/get config --project <project>`.
 
 ---
 

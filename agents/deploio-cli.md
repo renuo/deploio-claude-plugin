@@ -47,7 +47,7 @@ Memorise these. Never guess or substitute:
 | Check status | `nctl get app <name> --project <project> [--output yaml]` — do NOT use `--watch` in agents (blocks forever) |
 | Delete anything | always pass `--force` — `nctl delete` prompts `[y|n]` and fails with EOF in non-interactive agents |
 | Attach a service | `nctl update app <name> --project <project> --service <alias>=<kind>/<svc> --retry-release` — injected `NINE_*` vars appear only in a freshly-rolled pod |
-| Check releases | `nctl get releases --project <project>` (all in project) or `nctl get releases --application-name <app> --project <project>` (one app) or `nctl get releases <release-name> -A` (specific release) |
+| Check releases | `nctl get releases --project <project>` (all in project) or `nctl get releases --application-name <app> --project <project>` (one app) or `nctl get releases <release-name> --all-projects` (specific release) |
 | Create project | `nctl create project <org>-<name>` |
 | Current identity | `nctl auth whoami` |
 

@@ -563,9 +563,9 @@ Deploio config flows: **Organization → Project → App** (lower layers overrid
 | Update triggers rebuild unexpectedly | Using `--env` for a build-time var | Use `--build-env` for build-time vars, `--env` for runtime only |
 | Deploy job not running | `--deploy-job-name` or `--deploy-job-command` missing | Both `--deploy-job-name` and `--deploy-job-command` are required |
 | Deploy job times out | Slow migration | Increase `--deploy-job-timeout=15m` |
-| App running but new code not live | Revision not changed | Check `nctl get app <name> -o yaml` for current SHA |
+| App running but new code not live | Revision not changed | Check `nctl get app <name> --project <project> --output yaml` for current SHA |
 | Host not resolving after `--hosts` | DNS not configured | Run `nctl get app <name> --dns` and set CNAME/TXT at registrar |
-| Worker not appearing after update | Name conflict | List existing workers with `nctl get app <name> -o yaml` |
+| Worker not appearing after update | Name conflict | List existing workers with `nctl get app <name> --project <project> --output yaml` |
 | Worker not deleted | Wrong flag used | Use `--delete-worker-job` for workers, `--delete-scheduled-job` for crons |
 | Health probe causing restart loop | Wrong path | Rails default is `/up` — verify it returns 200 |
 | Scale command accepted but no new replicas | Project quota | Try a smaller size or contact Deploio support |

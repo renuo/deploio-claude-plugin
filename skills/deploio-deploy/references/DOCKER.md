@@ -6,7 +6,7 @@ A `Dockerfile` is present in the repo root (or at a specified path). Use `--dock
 
 ## Instance size
 
-Default: **`mini`** (512 MiB RAM, 0.25 CPU) — unknown footprint. Ask the user or default conservatively. Adjust after first deploy based on observed memory usage (`nctl get app <name> -o stats`).
+Default: **`mini`** (512 MiB RAM, 0.25 CPU) — unknown footprint. Ask the user or default conservatively. Adjust after first deploy based on observed memory usage (`nctl get app <name> --project <project> --output stats`).
 
 ## Port
 
