@@ -6,6 +6,17 @@ This file provides guidance to Claude Code when working in this repository.
 
 A Claude Code plugin providing five skills for deploying and managing apps on [Deploio](https://deploio.com) — Nine Internet Solutions' PaaS platform. The Deploio CLI is [`nctl`](https://github.com/ninech/nctl).
 
+## Start here: SPEC.md
+
+**Read [`SPEC.md`](SPEC.md) before working on any skill.** It is the canonical,
+compact contract for the whole plugin — architecture invariants, the shared
+naming/inference rules, canonical platform facts (sizes, ports, env injection),
+the full `nctl` command surface, and the known-gaps list. It exists so you can
+make a change without re-reading all five `SKILL.md` files (~3200 lines). The
+`SKILL.md` files are the source of truth for *runtime behaviour*; `SPEC.md` is the
+source of truth for *contracts and invariants*. When they disagree, fix the skill
+to match the spec, and update `SPEC.md` if the contract itself changed.
+
 ## Repository structure
 
 ```

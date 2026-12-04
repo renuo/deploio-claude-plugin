@@ -1,9 +1,9 @@
 ---
 name: deploio-manage
-description: Day-to-day operations on a running Deploio app — config changes, routine log monitoring, console/exec access, and redeployments. This skill should be triggered for: "change env vars", "scale app", "add worker", "cron job", "scheduled job", "custom domain", "retry build", "deploy new version", "tail logs", "show me the logs", "open rails console", "run a rake task", "exec into app", "run a command in the app", "health probe", "basic auth", "check app status", "what apps do I have", "rollback deploy", "restart app", "previous version", "revert to last working". Do NOT use for first-time app creation (use deploio-deploy), diagnosing a crash or error (use deploio-debug), or provisioning databases/storage (use deploio-provision).
+description: Day-to-day operations on a running Deploio app — config changes, routine log monitoring, console/exec access, and redeployments. This skill should be triggered for: "change env vars", "scale app", "add worker", "cron job", "scheduled job", "custom domain", "retry build", "deploy new version", "tail logs", "show me the logs", "open rails console", "run a rake task", "exec into app", "run a command in the app", "health probe", "basic auth", "check app status", "what apps do I have", "rollback deploy", "restart app", "previous version", "revert to last working". Also use when writing or reviewing code that calls nctl (automation tooling, scripts, CI jobs) to get commands and flag syntax right — there, use this skill as reference and run nothing. Do NOT use for first-time app creation (use deploio-deploy), diagnosing a crash or error (use deploio-debug), or provisioning databases/storage (use deploio-provision).
 license: MIT
 metadata:
-  version: 1.5.0
+  version: 1.8.0
 ---
 
 # Deploio: Managing a Running App
@@ -16,15 +16,14 @@ Your role is coordinator. You never run commands yourself — you spawn `deploio
 
 ## Phase 0: Identify operation from context
 
-**Autoinfer app and project before asking.** Run:
+**Autoinfer org and project before asking; discover the app — don't assume its name.** Run:
 ```bash
 git remote get-url origin   # https://github.com/acme/myapp → repo name only (not the org)
-  nctl auth whoami             # → active organization (marked with *)
-git branch --show-current   # main → app=main
+nctl auth whoami            # → active organization (marked with *)
 ```
-Derive: `app = <branch>` (e.g. `main`), `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL), `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors).
+Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL). The **project is not derivable from git either** — only its `<org>-` prefix is fixed. List the org's projects with `nctl get projects`: prefer one named `<org>-<repo>` (e.g. `renuotest-myapp`), use the only one if there is exactly one, otherwise ask which. The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which.
 
-State your inference inline: *"Using app `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Proceed immediately. Only ask explicitly if there is no git remote configured, or if a subsequent nctl command fails because the organization doesn't exist.
+State your inference inline: *"Using app `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Proceed immediately. Only ask explicitly if there is no git remote configured, or if a subsequent nctl command fails because the organization doesn't exist.
 
 From the conversation, also determine:
 - **Operation** — from the table below
@@ -51,7 +50,7 @@ From the conversation, also determine:
 | "add scheduled job", "add cron", "scheduled task" | `scheduled-job` | → Execute |
 | "remove scheduled job", "remove cron" | `delete-scheduled-job` | → Execute |
 | "run migrations on deploy", "deploy job" | `deploy-job` | → Execute |
-| "disable deploy job", "remove deploy job" | `delete-deploy-job` | → Execute |
+| "disable deploy job", "remove deploy job" | `disable-deploy-job` | → Execute |
 | "move repo", "change git URL" | `git-url` | → Execute |
 | "rollback", "previous version", "revert deploy", "go back to last working" | `rollback` | → Execute |
 | "restart app", "restart the app" | `restart` | → Execute |
@@ -73,52 +72,53 @@ Spawn the `deploio-cli` agent with `mode: bypassPermissions`:
 task: logs
 app: <app-name>
 project: <project>
-type: app | worker_job | deploy_job | scheduled_job  # "build" uses nctl logs build, not --type
-follow: true | false
+type: app | worker_job | deploy_job | scheduled_job | build  # for builds, prefer nctl logs build
+live: true | false  # poll in --since 10s windows like monitor-logs; agents never --follow
 lines: <n>
 since: <duration>  # format: 1s | 1m | 1h | 48h
 ```
 
 ### App logs
 
-Log types for `--type`: `app` (default runtime output), `worker_job`, `deploy_job`, `scheduled_job`. Build logs use a separate `nctl logs build` command (see below).
+Log types for `--type`: `all` (default), `app` (runtime output), `worker_job`, `deploy_job`, `scheduled_job`, `build`. For build logs prefer the dedicated `nctl logs build` command (see below).
+
+Agents never pass `--follow`: it blocks the agent forever, whatever the log type. For a live view, poll in `--since 10s` windows and relay each window, as the `monitor-logs` task does.
 
 ```bash
-# Follow live (most common)
-nctl logs app <name> --project <project> -f
+# Recent output (most common)
+nctl logs app <name> --project <project> --since 10m
 
 # Last N lines
-nctl logs app <name> --project <project> -l 500
+nctl logs app <name> --project <project> --lines 500
 
 # Go back in time (1s, 1m, 1h, 48h)
-nctl logs app <name> --project <project> -s 2h
+nctl logs app <name> --project <project> --since 2h
 
 # By type
-nctl logs app <name> --project <project> -f --type worker_job
-nctl logs app <name> --project <project> -f --type deploy_job
-nctl logs app <name> --project <project> -f --type scheduled_job
+nctl logs app <name> --project <project> --since 1h --type worker_job
+nctl logs app <name> --project <project> --since 1h --type deploy_job
+nctl logs app <name> --project <project> --since 24h --type scheduled_job
 
 # Clean output without metadata labels
-nctl logs app <name> --project <project> -f --no-labels
+nctl logs app <name> --project <project> --since 10m --no-labels
 ```
 
 ### Build logs
 
-Build logs live under `nctl logs build`, not `nctl logs app --type build`.
+For build logs prefer the dedicated `nctl logs build` (it takes a build name, or `--application-name <app>` to select that app's latest build). `nctl logs app --type build` also works.
 
 ```bash
-# Latest build for an app (-a = latest build for this app name)
-nctl logs build <app-name> --project <project> -a
-nctl logs build <app-name> --project <project> -a -l 5000
+# Latest build for an app (--application-name selects the app's latest build)
+nctl logs build --application-name <app-name> --project <project>
+nctl logs build --application-name <app-name> --project <project> --lines 5000
 
 # Specific build by name
 nctl get builds --project <project>               # find the build name
 nctl logs build <build-name> --project <project>
-nctl logs build <build-name> --project <project> -f
-nctl logs build <build-name> --project <project> -l 5000
+nctl logs build <build-name> --project <project> --lines 5000
 ```
 
-> Use `nctl logs build -a` when the user says "show me the build logs" — it fetches the latest automatically without needing to know the build name.
+> Use `nctl logs build --application-name <app>` when the user says "show me the build logs" — it fetches the latest automatically without needing to know the build name.
 
 ---
 
@@ -198,15 +198,15 @@ view: summary | yaml | stats | dns | basic-auth-credentials
 nctl get app <name> --project <project>
 
 # Full config (env var keys, hosts, workers, jobs)
-nctl get app <name> --project <project> -o yaml
+nctl get app <name> --project <project> --output yaml
 
 # Check a specific env var value
-nctl get app <name> --project <project> -o yaml | grep DATABASE_URL
+nctl get app <name> --project <project> --output yaml | grep DATABASE_URL
 
 # CPU, memory, restart counts per replica
 # Columns: REPLICA, STATUS, CPU (millicores), CPU%, MEMORY (MiB), MEMORY%, RESTARTS, LASTEXITCODE
 # Exit code 137 = OOM or storage limit exceeded
-nctl get app <name> --project <project> -o stats
+nctl get app <name> --project <project> --output stats
 
 # DNS records for custom domain setup
 nctl get app <name> --project <project> --dns
@@ -218,8 +218,8 @@ nctl get app <name> --project <project> --basic-auth-credentials
 nctl get apps --project <project>
 
 # All apps across every project (with stats)
-nctl get apps -A
-nctl get apps -A -o stats
+nctl get apps --all-projects
+nctl get apps --all-projects --output stats
 ```
 
 ---
@@ -424,7 +424,7 @@ nctl update app <name> --project <project> \
 **Rollback to a previous version:**
 ```bash
 # Find the last working git SHA from release history
-nctl get releases <name> --project <project>
+nctl get releases --application-name <name> --project <project>
 
 # Pin to the SHA of the last working release
 nctl update app <name> --project <project> --git-revision=<sha>
@@ -437,11 +437,11 @@ nctl update app <name> --project <project> --git-revision=<sha>
 nctl update app <name> --project <project> --retry-release
 ```
 
-**Remove a deploy job:**
+**Remove (disable) the deploy job:** an app has a single deploy job; disable it with `--deploy-job-enabled=false` (there is no `--delete-deploy-job` flag).
 ```bash
-nctl update app <name> --project <project> --delete-deploy-job=<job-name>
+nctl update app <name> --project <project> --deploy-job-enabled=false
 ```
-> If `--delete-deploy-job` is not accepted by your version of nctl, use `nctl edit app <name> --project <project>` and remove the `deployJob` field from the YAML.
+> If your nctl version doesn't accept `--deploy-job-enabled`, use `nctl edit app <name> --project <project>` and remove the `deployJob` field from the YAML.
 
 **Rotate SSH deploy key:**
 ```bash
@@ -512,11 +512,11 @@ Otherwise stop on Failed or after 10 minutes.
 The monitor polls all three signals every cycle, not just app status:
 
 ```bash
-nctl get app <name> --project <project> --watch              # app readiness
+nctl get app <name> --project <project>                      # app readiness
 nctl get builds --project <project> | head                    # latest build status (Succeeded / Failed / Errored)
-nctl get releases <name> --project <project> | head           # which build the live release is pinned to
+nctl get releases --application-name <name> --project <project> | head   # which build the live release is pinned to
 # If deploy job configured:
-nctl logs app <name> --project <project> --type deploy_job -f
+nctl logs app <name> --project <project> --type deploy_job --since 30s
 ```
 
 Surface these signals explicitly, not as parentheticals:
@@ -563,9 +563,9 @@ Deploio config flows: **Organization → Project → App** (lower layers overrid
 | Update triggers rebuild unexpectedly | Using `--env` for a build-time var | Use `--build-env` for build-time vars, `--env` for runtime only |
 | Deploy job not running | `--deploy-job-name` or `--deploy-job-command` missing | Both `--deploy-job-name` and `--deploy-job-command` are required |
 | Deploy job times out | Slow migration | Increase `--deploy-job-timeout=15m` |
-| App running but new code not live | Revision not changed | Check `nctl get app <name> -o yaml` for current SHA |
+| App running but new code not live | Revision not changed | Check `nctl get app <name> --project <project> --output yaml` for current SHA |
 | Host not resolving after `--hosts` | DNS not configured | Run `nctl get app <name> --dns` and set CNAME/TXT at registrar |
-| Worker not appearing after update | Name conflict | List existing workers with `nctl get app <name> -o yaml` |
+| Worker not appearing after update | Name conflict | List existing workers with `nctl get app <name> --project <project> --output yaml` |
 | Worker not deleted | Wrong flag used | Use `--delete-worker-job` for workers, `--delete-scheduled-job` for crons |
 | Health probe causing restart loop | Wrong path | Rails default is `/up` — verify it returns 200 |
 | Scale command accepted but no new replicas | Project quota | Try a smaller size or contact Deploio support |

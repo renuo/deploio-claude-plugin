@@ -3,14 +3,14 @@ name: deploio-debug
 description: Diagnoses and fixes Deploio app problems — crashes, build failures, release errors, and runtime errors. This skill should be triggered when something is broken or wrong: "app crashed", "deploy failing", "build error", "release failed", "app not starting", "getting 500 errors", "getting 503 errors", "bad gateway", "migrations failed", "why is my app broken", "something went wrong after deploy", "app keeps restarting", "app is slow", "high memory usage", "OOM", "performance issue". Gathers logs and state automatically, presents a diagnosis, then applies fixes directly. Do NOT use for routine log monitoring or opening a Rails console on a healthy app (use deploio-manage), first-time deployment (use deploio-deploy), or provisioning services (use deploio-provision).
 license: MIT
 metadata:
-  version: 1.4.0
+  version: 1.7.0
 ---
 
 # Deploio: Debugging and Troubleshooting
 
 Your role is coordinator. You never run commands yourself — you spawn `deploio-cli` agents with `mode: bypassPermissions` to gather diagnostics and run exec sessions. The goal is to identify the root cause and propose a fix, not just dump logs.
 
-**Communication style:** Speak to the user in plain language — describe what you found and what you'll do, never paste raw nctl commands. Say "I'm pulling the recent logs and release history" not "I'll run `nctl logs app ... -l 200`". Agents manage the CLI entirely on the user's behalf.
+**Communication style:** Speak to the user in plain language — describe what you found and what you'll do, never paste raw nctl commands. Say "I'm pulling the recent logs and release history" not "I'll run `nctl logs app ... --lines 200`". Agents manage the CLI entirely on the user's behalf.
 
 **Parallel agents:** When investigating multiple stages at once (e.g. downtime with no clear cause), spawn two or more agents simultaneously — one for build/deploy logs, another for app status and release history. Don't wait for the first to finish before starting the second.
 
@@ -18,15 +18,14 @@ Your role is coordinator. You never run commands yourself — you spawn `deploio
 
 ## Phase 0: Classify the failure stage
 
-**Autoinfer app and project before asking.** Run:
+**Autoinfer org and project before asking; discover the app — don't assume its name.** Run:
 ```bash
 git remote get-url origin   # https://github.com/acme/myapp → repo name only (not the org)
-  nctl auth whoami             # → active organization (marked with *)
-git branch --show-current   # main → app=main
+nctl auth whoami            # → active organization (marked with *)
 ```
-Derive: `app = <branch>` (e.g. `main`), `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL), `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors).
+Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL). The **project is not derivable from git either** — only its `<org>-` prefix is fixed. List the org's projects with `nctl get projects`: prefer one named `<org>-<repo>` (e.g. `renuotest-myapp`), use the only one if there is exactly one, otherwise ask which. The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which.
 
-State your inference and proceed immediately: *"Investigating app `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Only ask if there is no git remote, or if nctl fails because the organization doesn't exist.
+State your inference and proceed immediately: *"Investigating app `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Only ask if there is no git remote, or if nctl fails because the organization doesn't exist.
 
 **If the app can be inferred, investigate autonomously** — do not wait for the user to describe the symptom. Spawn diagnostic agents to gather logs, status, and release history, then report your findings. The user can always provide more context, but proactive investigation is faster and more useful.
 
@@ -70,43 +69,43 @@ stage: build | deploy_job | release | boot | runtime | worker | all
 
 **build:**
 ```bash
-# Get the latest build's logs directly — -a means "latest build for this app name"
-nctl logs build <app-name> --project <project> -a -l 500
+# Get the latest build's logs directly — --application-name selects the app's latest build
+nctl logs build --application-name <app-name> --project <project> --lines 500
 
 # Or fetch by specific build name if known:
 nctl get builds --project <project>
-nctl logs build <build-name> --project <project> -l 500
+nctl logs build <build-name> --project <project> --lines 500
 ```
 
-> Build logs use `nctl logs build`, NOT `nctl logs app --type build`. The valid `--type` values for `nctl logs app` are: `app`, `worker_job`, `deploy_job`, `scheduled_job`.
+> For build logs prefer the dedicated `nctl logs build` (takes a build name, or `--application-name <app>` for that app's latest build). `nctl logs app --type build` also works — `--type` accepts `all`, `app`, `build`, `worker_job`, `deploy_job`, `scheduled_job`.
 
 **deploy_job:**
 ```bash
-nctl logs app <name> --project <project> --type deploy_job -l 200
+nctl logs app <name> --project <project> --type deploy_job --lines 200
 ```
 
 **release / boot:**
 ```bash
 nctl get app <name> --project <project>              # status overview (NAME, STATUS, URL, AGE)
-nctl get app <name> --project <project> -o yaml      # full config + release info
-nctl get app <name> --project <project> -o stats     # REPLICA, STATUS, CPU, CPU%, MEMORY, MEMORY%, RESTARTS, LASTEXITCODE
-nctl get releases <name> --project <project>         # NAME, BUILDNAME, APPLICATION, SIZE, REPLICAS, STATUS, AGE
-nctl logs app <name> --project <project> --type app -l 200
+nctl get app <name> --project <project> --output yaml      # full config + release info
+nctl get app <name> --project <project> --output stats     # REPLICA, STATUS, CPU, CPU%, MEMORY, MEMORY%, RESTARTS, LASTEXITCODE
+nctl get releases --application-name <name> --project <project>   # filter releases by app; cols: NAME, BUILDNAME, APPLICATION, SIZE, REPLICAS, STATUS, AGE
+nctl logs app <name> --project <project> --type app --lines 200
 ```
 
 **runtime:**
 ```bash
 # -o stats columns: REPLICA, STATUS, CPU (millicores), CPU%, MEMORY (MiB), MEMORY%, RESTARTS, LASTEXITCODE
 # Exit code 137 = OOM kill (memory quota exceeded or 2GiB ephemeral storage exceeded)
-nctl get app <name> --project <project> -o stats
-nctl logs app <name> --project <project> --type app -l 200
+nctl get app <name> --project <project> --output stats
+nctl logs app <name> --project <project> --type app --lines 200
 # For a recent time window:
-nctl logs app <name> --project <project> --type app -s 2h
+nctl logs app <name> --project <project> --type app --since 2h
 ```
 
 **worker:**
 ```bash
-nctl logs app <name> --project <project> --type worker_job -l 200
+nctl logs app <name> --project <project> --type worker_job --lines 200
 ```
 
 **all:** run all of the above.
@@ -139,7 +138,7 @@ nctl logs app <name> --project <project> --type worker_job -l 200
 - `health_probe_path` set but app returning non-200 → health probe causing restart loop
 - `env_var_keys` missing expected vars (e.g. `DATABASE_URL` absent for a Rails app) → surface immediately as likely root cause
 
-The `live_config` comes from `nctl get app <name> -o yaml` — this is the authoritative platform state, equivalent to a remote `.deploio.yaml`.
+The `live_config` comes from `nctl get app <name> --project <project> --output yaml` — this is the authoritative platform state, equivalent to a remote `.deploio.yaml`.
 
 ---
 
@@ -267,7 +266,7 @@ Always present before executing:
 | OOM / restart loop | `nctl update app <name> --project <project> --size=standard-1` |
 | Build env issue | `nctl update app <name> --project <project> --build-env=KEY=VALUE` then `--retry-build` |
 
-After applying the fix, spawn a brief monitor agent (`nctl get app <name> --project <project> --watch`) to confirm the app reaches `Running` status and relay the result. Update the task with `TaskUpdate` — `status: completed` on success, `status: failed` on persistent failure.
+After applying the fix, spawn a brief monitor agent (polling `nctl get app <name> --project <project>` every 10 seconds — never `--watch`, it blocks the agent) to confirm the app reaches `Running` status and relay the result. Update the task with `TaskUpdate` — `status: completed` on success, `status: failed` on persistent failure.
 
 ---
 

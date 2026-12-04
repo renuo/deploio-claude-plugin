@@ -3,7 +3,7 @@ name: deploio-ci-cd
 description: Sets up automated deployments to Deploio from CI/CD pipelines using nctl service accounts. This skill should be triggered when the user wants to automate deployments: "GitHub Actions Deploio", "CI/CD for Deploio", "auto-deploy to Deploio", "deploy on push", "automate deployments", "configure deployment pipeline", "automate releases", "GitLab CI deploy", "CircleCI deploy", "Deploio in pipeline". Covers service account creation, credential management, GitHub Actions workflow templates, and multi-environment (staging/production) patterns. Works with any CI system. Do NOT use for manual one-time deployments (use deploio-deploy or deploio-manage).
 license: MIT
 metadata:
-  version: 1.3.0
+  version: 1.4.0
 ---
 
 # Deploio: CI/CD Setup
@@ -23,15 +23,14 @@ Your role is coordinator. You never run commands yourself — you spawn `deploio
 > - Authenticate using three repo secrets you'll add: `NCTL_API_CLIENT_ID`, `NCTL_API_CLIENT_SECRET`, `NCTL_ORGANIZATION`
 > - Deploy your app on every push
 
-**Autoinfer project and app from git context:**
+**Autoinfer org and project from git context; discover the app — don't assume its name:**
 ```bash
 git remote get-url origin   # https://github.com/acme/myapp → repo name only (not the org)
-  nctl auth whoami             # → active organization (marked with *)
-git branch --show-current   # main → app=main (single env) or hints at multi-env
+nctl auth whoami            # → active organization (marked with *)
 ```
-Derive: `app = <branch>` (e.g. `main`), `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL), `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors).
+Derive `org` from the `*`-marked entry in `nctl auth whoami` (not the git URL). The **project is not derivable from git either** — only its `<org>-` prefix is fixed. List the org's projects with `nctl get projects`: prefer one named `<org>-<repo>` (e.g. `renuotest-myapp`), use the only one if there is exactly one, otherwise ask which. The **app name is not derivable from git** — look it up with `nctl get app --project <project>`: if exactly one app exists use it, if several ask which (a multi-env setup may have separate staging/production apps or projects).
 
-State your inference: *"I'll configure CI/CD for app `main` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Only ask if there is no git remote or if a subsequent nctl command fails because the organization doesn't exist.
+State your inference: *"I'll configure CI/CD for app `<app>` in project `renuotest-myapp` (org `renuotest`) — let me know if that's different."* Only ask if there is no git remote or if a subsequent nctl command fails because the organization doesn't exist.
 
 Then ask for whatever else is missing:
 
@@ -98,10 +97,10 @@ nctl create apiserviceaccount <name> --organization-access
 
 # Retrieve credentials for v2 service accounts (current default)
 # client_id and client_secret are shown separately:
-nctl get apiserviceaccount <name> --print-client-id
-nctl get apiserviceaccount <name> --print-client-secret
+nctl get apiserviceaccounts <name> --print-client-id
+nctl get apiserviceaccounts <name> --print-client-secret
 # Or view everything at once:
-nctl get apiserviceaccount <name> -o yaml
+nctl get apiserviceaccounts <name> --output yaml
 ```
 
 Present the `client_id` and `client_secret` to the user immediately with instructions to store them safely. The secret cannot be retrieved again after this point — if lost, the account must be deleted and recreated.
@@ -183,7 +182,7 @@ jobs:
           NCTL_ORGANIZATION: ${{ secrets.NCTL_ORGANIZATION }}
         run: |
           for i in $(seq 1 30); do
-            PHASE=$(nctl get app <app-name> -o yaml \
+            PHASE=$(nctl get app <app-name> --output yaml \
               | awk '/^status:/{in_status=1} in_status && /  phase:/{print $2; exit}')
             echo "  phase: $PHASE (check $i/30)"
             case "$PHASE" in
@@ -214,10 +213,12 @@ jobs:
         id: env
         run: |
           echo "project=acme-myapp" >> $GITHUB_OUTPUT
+          # Map each branch to its target Deploio app name (use whatever the apps
+          # are actually named — e.g. a production app and a staging app):
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            echo "app=main" >> $GITHUB_OUTPUT
+            echo "app=myapp-production" >> $GITHUB_OUTPUT
           else
-            echo "app=develop" >> $GITHUB_OUTPUT
+            echo "app=myapp-staging" >> $GITHUB_OUTPUT
           fi
 
       - name: Install nctl
@@ -296,7 +297,7 @@ Preview environments create a temporary Deploio app for each pull request. Key d
 
 2. **Lifecycle**: Create the app on PR open, delete it on PR close.
 
-3. **App naming**: use `pr-<number>` (e.g. `pr-42`) — scoped within the `<org>-<repo>` project
+3. **App naming**: use `pr-<number>` (e.g. `pr-42`) — scoped within the app's project
 
 **GitHub Actions template for preview environments:**
 
@@ -376,11 +377,11 @@ What's next?
 
 ```bash
 # List
-nctl get apiserviceaccount
+nctl get apiserviceaccounts
 
 # Inspect (client_id visible; secret cannot be retrieved after creation)
-nctl get apiserviceaccount <name> -o yaml
-nctl get apiserviceaccount <name> --print-client-id
+nctl get apiserviceaccounts <name> --output yaml
+nctl get apiserviceaccounts <name> --print-client-id
 
 # Rotate credentials: delete and recreate (only way to get a new secret)
 nctl delete apiserviceaccount <name>

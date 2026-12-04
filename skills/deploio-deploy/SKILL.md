@@ -3,7 +3,7 @@ name: deploio-deploy
 description: Handles first-time deployment of an app to Deploio — from git URL to live HTTPS URL. This skill should be triggered when deploying a new app for the first time: "deploy my app on Deploio", "create a Deploio app", "how do I deploy to Deploio", "host on Deploio", "push to Deploio", "new app on Deploio", "first deploy to Deploio", "set up a new Deploio app", or setting up a new Deploio app from scratch. Covers auth, project setup, git credential resolution, buildpack/Dockerfile detection, and build monitoring. Do NOT use for apps already running on Deploio (use deploio-manage to update them).
 license: MIT
 metadata:
-  version: 1.3.0
+  version: 1.7.0
 ---
 
 # Deploio: First-Time App Deployment
@@ -25,7 +25,7 @@ Before spawning any agent, evaluate these four conditions from what the user has
 | `auth_known` | User mentioned a Deploio project name or logged in |
 | `framework_known` | User said "Rails app", "Next.js", etc. |
 
-If `remote_known` is false, run `git remote get-url origin` and `git branch --show-current` to discover the URL and branch. If a remote is found, derive `app = <branch>` (e.g. `main`), `org` from `nctl auth whoami` (the `*`-marked one — not the git URL), and `project = <org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). State: *"I'll deploy project `renuotest-myapp`, app `main`, in organization `renuotest` — let me know if that's different."* Only ask for a URL from scratch if no remote is configured.
+If `remote_known` is false, run `git remote get-url origin` to discover the URL. If a remote is found, derive `org` from `nctl auth whoami` (the `*`-marked one — not the git URL) and suggest `project = <org>-<repo>` as a default — only the `<org>-` prefix is fixed (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors). This is a first-time deploy, so **you choose the new app's name** — the repo name (e.g. `myapp`) is a sensible default suggestion, not a rule. State: *"I'll deploy project `renuotest-myapp`, app `myapp` (named after the repo — change it if you like), in organization `renuotest` — let me know if that's different."* Only ask for a URL from scratch if no remote is configured.
 
 Pass any known values into the gather-context spec as hints to speed up detection.
 
@@ -194,7 +194,7 @@ Here's what I'll set up:
 |---|---|
 | Organization | <selected_org> |
 | Project | <selected_org>-<repo-name> |
-| App | <branch> |
+| App | <app — your choice; default suggestion is the repo name> |
 | Source | github.com/org/repo · <branch> branch |
 | Build | Docker (or: auto-detected buildpack) |
 | Size | <from framework file — e.g. mini for Rails, micro for Node.js/Go/Python> |
@@ -225,7 +225,7 @@ Call `ExitPlanMode` once the user confirms or cancels.
 Derive names:
 - **Organization**: `active_org` from `nctl auth whoami` (the `*`-marked entry)
 - **Project**: `<org>-<repo>` (e.g. `renuotest-myapp` — never just `<repo>`; nctl errors)
-- **App**: `<branch>` (e.g. `main`)
+- **App**: your choice for the new app — default suggestion is the repo name (e.g. `myapp`)
 
 **Available instance sizes** (set at creation or anytime after with `nctl update app`):
 
@@ -252,6 +252,7 @@ Once confirmed, use `TaskCreate` to create a task named "Deploying `<app-name>`"
 ```
 task: deploy
 org: <selected_org>
+project: <selected_org>-<repo-name>
 app: <app-name>
 git_remote: <remote_url>
 branch: <branch>
@@ -280,12 +281,12 @@ For Rails apps, if `SECRET_KEY_BASE` is not already set by the user, the executo
 ### nctl commands the executor will run (in order)
 
 ```bash
-# 1. Authenticate (skip if already logged in)
+# 1. Authenticate (skip if already logged in). Do NOT set-project — every command
+#    below passes --project explicitly (avoids cross-agent state races).
 nctl auth login
-nctl auth set-project <project>
 
 # 2. Create the app
-nctl create app <app> \
+nctl create app <app> --project=<project> \
   --git-url=<git_remote> \
   --git-revision=<branch> \
   [--git-sub-path=<git_sub_path>]                        # monorepos only
@@ -296,6 +297,7 @@ nctl create app <app> \
   [--size=<size>]                                        # micro|mini|standard-1|standard-2
   [--replicas=<n>]                                       # default 1
   [--dockerfile]                                         # docker builds only
+  [--buildpack-stack=heroku|paketo]                      # buildpack builds; default heroku (has bash/psql)
   [--dockerfile-path=<dockerfile_path>]                  # if Dockerfile is not in repo root
   [--dockerfile-build-context=<dockerfile_build_context>] # if build context differs
   [--build-env=<KEY=VALUE>] ...                          # build-time args; repeat or semicolon-separate
@@ -310,7 +312,7 @@ nctl create app <app> \
 
 # 3. Get the live URL and (if basic_auth) credentials
 nctl get app <app> --project=<project>
-[nctl get app <app> --basic-auth-credentials]            # if basic_auth is true
+[nctl get app <app> --project=<project> --basic-auth-credentials]   # if basic_auth is true
 ```
 
 **Env var syntax:** Multiple env vars can be passed either as repeated flags (`--env=KEY1=VAL1 --env=KEY2=VAL2`) or semicolon-separated in a single flag (`--env='KEY1=VAL1;KEY2=VAL2'`). Both forms are accepted. The same syntax applies to `--build-env`.
@@ -324,10 +326,11 @@ On failure, report back: `{ "status": "failed", "error": "<nctl error output>", 
 task: monitor-logs
 app: <app-name>
 org: <selected_org>
+project: <selected_org>-<repo-name>
 termination: stop when executor reports success or failure, or after 20 minutes — whichever comes first
 ```
 
-The monitor streams `nctl logs app <app> --type build -f` and relays key lines to the coordinator at regular intervals (every ~30s or on meaningful events). On timeout, emit: `"Build is taking longer than expected — check Deploio dashboard for status."` and exit.
+The monitor polls build logs in short windows (`nctl logs app <app> --project <project> --type build --since <window>` — never `--follow`, which blocks an agent forever) and relays key lines to the coordinator at regular intervals (every ~30s or on meaningful events). On timeout, emit: `"Build is taking longer than expected — check Deploio dashboard for status."` and exit.
 
 After spawning both:
 > "Both agents are running — executor deploying, monitor watching logs. I'll update you as the build and release progresses, or ask me anything while it runs."
