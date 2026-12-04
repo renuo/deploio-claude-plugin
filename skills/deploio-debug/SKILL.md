@@ -266,7 +266,7 @@ Always present before executing:
 | OOM / restart loop | `nctl update app <name> --project <project> --size=standard-1` |
 | Build env issue | `nctl update app <name> --project <project> --build-env=KEY=VALUE` then `--retry-build` |
 
-After applying the fix, spawn a brief monitor agent (`nctl get app <name> --project <project> --watch`) to confirm the app reaches `Running` status and relay the result. Update the task with `TaskUpdate` — `status: completed` on success, `status: failed` on persistent failure.
+After applying the fix, spawn a brief monitor agent (polling `nctl get app <name> --project <project>` every 10 seconds — never `--watch`, it blocks the agent) to confirm the app reaches `Running` status and relay the result. Update the task with `TaskUpdate` — `status: completed` on success, `status: failed` on persistent failure.
 
 ---
 

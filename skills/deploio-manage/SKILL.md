@@ -73,7 +73,7 @@ task: logs
 app: <app-name>
 project: <project>
 type: app | worker_job | deploy_job | scheduled_job | build  # for builds, prefer nctl logs build
-follow: true | false  # only for app/worker_job; run-and-exit types just block
+live: true | false  # poll in --since 10s windows like monitor-logs; agents never --follow
 lines: <n>
 since: <duration>  # format: 1s | 1m | 1h | 48h
 ```
@@ -82,9 +82,11 @@ since: <duration>  # format: 1s | 1m | 1h | 48h
 
 Log types for `--type`: `all` (default), `app` (runtime output), `worker_job`, `deploy_job`, `scheduled_job`, `build`. For build logs prefer the dedicated `nctl logs build` command (see below).
 
+Agents never pass `--follow`: it blocks the agent forever, whatever the log type. For a live view, poll in `--since 10s` windows and relay each window, as the `monitor-logs` task does.
+
 ```bash
-# Follow live (most common)
-nctl logs app <name> --project <project> --follow
+# Recent output (most common)
+nctl logs app <name> --project <project> --since 10m
 
 # Last N lines
 nctl logs app <name> --project <project> --lines 500
@@ -92,17 +94,13 @@ nctl logs app <name> --project <project> --lines 500
 # Go back in time (1s, 1m, 1h, 48h)
 nctl logs app <name> --project <project> --since 2h
 
-# By type — only continuously-running types should be followed.
-# worker_job runs continuously, so --follow tails it live:
-nctl logs app <name> --project <project> --follow --type worker_job
-
-# deploy_job and scheduled_job are run-and-exit: --follow just blocks with no
-# output when none is running. Look back over a window instead:
+# By type
+nctl logs app <name> --project <project> --since 1h --type worker_job
 nctl logs app <name> --project <project> --since 1h --type deploy_job
 nctl logs app <name> --project <project> --since 24h --type scheduled_job
 
 # Clean output without metadata labels
-nctl logs app <name> --project <project> --follow --no-labels
+nctl logs app <name> --project <project> --since 10m --no-labels
 ```
 
 ### Build logs
@@ -117,7 +115,6 @@ nctl logs build --application-name <app-name> --project <project> --lines 5000
 # Specific build by name
 nctl get builds --project <project>               # find the build name
 nctl logs build <build-name> --project <project>
-nctl logs build <build-name> --project <project> --follow
 nctl logs build <build-name> --project <project> --lines 5000
 ```
 
@@ -515,11 +512,11 @@ Otherwise stop on Failed or after 10 minutes.
 The monitor polls all three signals every cycle, not just app status:
 
 ```bash
-nctl get app <name> --project <project> --watch              # app readiness
+nctl get app <name> --project <project>                      # app readiness
 nctl get builds --project <project> | head                    # latest build status (Succeeded / Failed / Errored)
 nctl get releases --application-name <name> --project <project> | head   # which build the live release is pinned to
 # If deploy job configured:
-nctl logs app <name> --project <project> --type deploy_job --follow
+nctl logs app <name> --project <project> --type deploy_job --since 30s
 ```
 
 Surface these signals explicitly, not as parentheticals:

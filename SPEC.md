@@ -36,8 +36,8 @@ Single executor agent: **`deploio-cli`** (tools: Bash, Read; `permissionMode: by
    running app's code/stack (framework defaults, language wiring, per-service
    config) lives in `references/` and is read on demand — only the file matching
    the detected framework/service, never all of them.
-4. **Agents must not block.** Inside `deploio-cli`, never use `-f` (follow) or
-   `--watch` — they block forever. Poll with `--since 10s` / repeated `get`.
+4. **Agents must not block.** Inside `deploio-cli`, never use `--follow` or
+   `--watch` — they block forever, for every log type. Poll with `--since 10s` / repeated `get`.
 5. **Confirm before impact.** Plan card + `AskUserQuestion` before create,
    destructive exec, scaling, deletes. Read-only ops (logs/inspect) need no confirm.
 6. **Background monitors.** Long operations spawn a monitor agent in parallel with
@@ -110,7 +110,7 @@ resourcing is a separate, unverified concept — don't invent a flag value for i
   - `nine-es34` — NTT data centre in Rümlang, Zürich
   - (`nine-cz01` also exists.) Object storage region string is always `us-east-1` regardless of physical location.
 - Default framework ports: Rails 3000, Node 3000, Django/Flask 8000, PHP 8080, Go 8080, Docker = `EXPOSE`/8080.
-- `nctl logs app` `--type` accepts `all` (default), `app`, `build`, `worker_job`, `deploy_job`, `scheduled_job`. For build logs prefer the dedicated `nctl logs build` — it takes a build name, or `--application-name <app>` to pick that app's latest build — but `nctl logs app --type build` works too. `--follow` only makes sense for continuously-running types (`app`, `worker_job`); on run-and-exit types (`build`, `deploy_job`, `scheduled_job`) it blocks with no output, so use `--since` there.
+- `nctl logs app` `--type` accepts `all` (default), `app`, `build`, `worker_job`, `deploy_job`, `scheduled_job`. For build logs prefer the dedicated `nctl logs build` — it takes a build name, or `--application-name <app>` to pick that app's latest build — but `nctl logs app --type build` works too. `--follow` only makes sense in an interactive terminal for continuously-running types (`app`, `worker_job`); on run-and-exit types (`build`, `deploy_job`, `scheduled_job`) it blocks with no output. Agents never follow (§2.4).
 - **`Ready=True` ≠ latest build succeeded.** Any update (even env-only) can trigger a rebuild against git HEAD that fails silently while the app stays Running on a prior build. Always check `nctl get builds` + which build the live release is pinned to.
 - Buildpack (heroku-stack) images include `bash` and `psql` — handy for `exec`-based verification.
 - **`nctl exec ... -- <cmd>` mangles commands containing `()` or nested quotes** (it eval-echoes the remote command). Verify commands must avoid parens (use `\conninfo`, `select 1`) or pipe SQL via stdin (`bash -lc 'echo "select 1;" | psql "$DSN"'`). A server-side SQL error coming back still proves the connection is live.
