@@ -3,7 +3,7 @@ name: deploio-manage
 description: Day-to-day operations on a running Deploio app — config changes, routine log monitoring, console/exec access, and redeployments. This skill should be triggered for: "change env vars", "scale app", "add worker", "cron job", "scheduled job", "custom domain", "retry build", "deploy new version", "tail logs", "show me the logs", "open rails console", "run a rake task", "exec into app", "run a command in the app", "health probe", "basic auth", "check app status", "what apps do I have", "rollback deploy", "restart app", "previous version", "revert to last working". Also use when writing or reviewing code that calls nctl (automation tooling, scripts, CI jobs) to get commands and flag syntax right — there, use this skill as reference and run nothing. Do NOT use for first-time app creation (use deploio-deploy), diagnosing a crash or error (use deploio-debug), or provisioning databases/storage (use deploio-provision).
 license: MIT
 metadata:
-  version: 1.7.0
+  version: 1.8.0
 ---
 
 # Deploio: Managing a Running App
